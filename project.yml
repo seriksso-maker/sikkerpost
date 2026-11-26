@@ -1,0 +1,26 @@
+name: SikkerPost
+options:
+  bundleIdPrefix: no.steinar
+  deploymentTarget:
+    macOS: "13.0"
+targets:
+  SikkerPost:
+    type: application
+    platform: macOS
+    sources:
+      - SikkerPost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: no.steinar.sikkerpost
+        PRODUCT_NAME: SikkerPost
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: SikkerPost
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        CODE_SIGN_ENTITLEMENTS: SikkerPost/SikkerPost.entitlements
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: YES
