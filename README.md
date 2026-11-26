@@ -32,7 +32,7 @@ App-passordet kan når som helst trekkes tilbake på samme side hos Google.
 
 ## Bygge og kjøre i Xcode (ca. 10 minutter)
 
-Du trenger **Xcode** (gratis i App Store) og macOS 13 eller nyere.
+Du trenger **Xcode** (gratis i App Store) og macOS 12 (Monterey) eller nyere.
 
 1. Åpne Xcode → **File → New → Project…** → velg **macOS → App** → Next.
 2. Product Name: `SikkerPost`. Interface: **SwiftUI**. Language: **Swift**. Lagre hvor du vil.
