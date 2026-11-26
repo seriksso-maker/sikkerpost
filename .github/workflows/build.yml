@@ -1,0 +1,29 @@
+name: Bygg
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer XcodeGen
+        run: brew install xcodegen
+      - name: Lag Xcode-prosjekt
+        run: xcodegen
+      - name: Bygg appen
+        run: |
+          xcodebuild -project SikkerPost.xcodeproj -scheme SikkerPost \
+            -configuration Release -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
+      - name: Pakk appen
+        run: |
+          cd build/Build/Products/Release
+          ditto -c -k --keepParent SikkerPost.app SikkerPost.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SikkerPost-app
+          path: build/Build/Products/Release/SikkerPost.zip
