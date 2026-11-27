@@ -117,7 +117,11 @@ actor IMAPClient {
                 if status.uppercased().hasPrefix("OK") {
                     return responses
                 }
-                let msg = redactInErrors ? "Innlogging avvist. Sjekk brukernavn og app-passord." : String(status)
+                // Serverens begrunnelse (f.eks. "[AUTHENTICATIONFAILED] Invalid credentials") inneholder aldri passordet.
+                let reason = status.drop { $0 != " " }.trimmingCharacters(in: .whitespaces)
+                let msg = redactInErrors
+                    ? "Innlogging avvist (\(reason)). Sjekk e-postadressen, og at du bruker et app-passord. For Gmail er det 16 bokstaver fra myaccount.google.com/apppasswords."
+                    : String(status)
                 throw MailError.server(msg)
             }
             responses.append(response)

@@ -53,6 +53,8 @@ struct AccountSetupView: View {
 
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 HStack {
