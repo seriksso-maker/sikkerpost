@@ -47,28 +47,53 @@ final class UpdateChecker: ObservableObject {
                 if manual { showUpdatePrompt = true }
             } else {
                 availableBuild = nil
-                if manual { message = "Du har nyeste versjon av SikkerPost (\(currentVersionText))." }
+                if manual { message = "Du har nyeste versjon av SMail (\(currentVersionText))." }
             }
         } catch {
             if manual { message = "Kunne ikke se etter oppdateringer. Sjekk internettforbindelsen og prøv igjen." }
         }
     }
 
-    /// Starter hjelpeprogrammet og lukker SikkerPost. Hjelpeprogrammet åpner den nye versjonen etterpå.
+    /// Starter hjelpeprogrammet og lukker appen. Hjelpeprogrammet åpner den nye versjonen etterpå.
     func installUpdate() {
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SikkerPostUpdater.app")
+        launchHelper(extraArguments: [])
+    }
+
+    // MARK: - Navnebytte fra SikkerPost til SMail
+
+    @Published var showRenamePrompt = false
+
+    /// Ligger appen fortsatt som «SikkerPost.app» på disken (etter oppdatering fra en eldre versjon)?
+    var needsRename: Bool {
+        let url = Bundle.main.bundleURL
+        return url.lastPathComponent != "SMail.app"
+            && !url.path.contains("/AppTranslocation/")
+            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/SMailUpdater.app").path)
+    }
+
+    func checkRename() {
+        if needsRename { showRenamePrompt = true }
+    }
+
+    /// Lar hjelpeprogrammet gi programfilen nytt navn (SMail.app) og starte appen på nytt.
+    func finishRename() {
+        launchHelper(extraArguments: ["--gi-nytt-navn"])
+    }
+
+    private func launchHelper(extraArguments: [String]) {
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SMailUpdater.app")
         guard FileManager.default.fileExists(atPath: helper.path) else {
-            message = "Fant ikke oppdateringsprogrammet. Last ned SikkerPost på nytt fra nedlastingssiden."
+            message = "Fant ikke oppdateringsprogrammet. Last ned SMail på nytt fra nedlastingssiden."
             return
         }
         let config = NSWorkspace.OpenConfiguration()
-        config.arguments = [Bundle.main.bundleURL.path, String(ProcessInfo.processInfo.processIdentifier)]
+        config.arguments = [Bundle.main.bundleURL.path, String(ProcessInfo.processInfo.processIdentifier)] + extraArguments
         config.createsNewApplicationInstance = true
         config.activates = true
         NSWorkspace.shared.openApplication(at: helper, configuration: config) { _, error in
             DispatchQueue.main.async {
                 if let error {
-                    self.message = "Kunne ikke starte oppdateringen: \(error.localizedDescription)"
+                    self.message = "Kunne ikke starte oppdateringsprogrammet: \(error.localizedDescription)"
                 } else {
                     NSApp.terminate(nil)
                 }

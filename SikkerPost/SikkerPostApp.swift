@@ -45,13 +45,25 @@ struct RootView: View {
         }
         .accentColor(Theme.accent)
         .tint(Theme.accent)
-        .task { await updater.check(manual: false) }
-        .alert("Ny versjon av SikkerPost", isPresented: $updater.showUpdatePrompt) {
+        .task {
+            updater.checkRename()
+            await updater.check(manual: false)
+        }
+        .alert("Ny versjon av SMail", isPresented: $updater.showUpdatePrompt) {
             Button("Oppdater nå") { updater.installUpdate() }
             Button("Senere", role: .cancel) {}
         } message: {
-            Text("En ny versjon er klar. SikkerPost lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
+            Text("En ny versjon er klar. SMail lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
         }
+        .overlay(
+            Color.clear.alert("SikkerPost heter nå SMail", isPresented: $updater.showRenamePrompt) {
+                Button("Start på nytt nå") { updater.finishRename() }
+                Button("Senere", role: .cancel) {}
+            } message: {
+                Text("For å fullføre navnebyttet må appen startes på nytt én gang. Det tar noen sekunder, og innstillingene og passordet ditt beholdes.")
+            }
+            .allowsHitTesting(false)
+        )
         .background(
             Color.clear.alert("Oppdatering", isPresented: Binding(
                 get: { updater.message != nil },

@@ -122,7 +122,7 @@ struct RibbonBar: View {
                         .background(Capsule().stroke(Theme.good))
                 }
                 .buttonStyle(.plain)
-                .help("En ny versjon av SikkerPost er klar. Klikk for å oppdatere.")
+                .help("En ny versjon av SMail er klar. Klikk for å oppdatere.")
                 .padding(.trailing, 6)
             }
             if store.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }

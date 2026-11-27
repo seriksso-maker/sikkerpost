@@ -27,29 +27,35 @@ jobs:
             CODE_SIGN_IDENTITY=- build
       - name: Sjekk appen
         run: |
-          APP=build/Build/Products/Release/SikkerPost.app
-          lipo -info "$APP/Contents/MacOS/SikkerPost"
-          lipo -info "$APP/Contents/Helpers/SikkerPostUpdater.app/Contents/MacOS/SikkerPostUpdater"
-          plutil -p "$APP/Contents/Info.plist" | grep -i CFBundleVersion
+          APP=build/Build/Products/Release/SMail.app
+          lipo -info "$APP/Contents/MacOS/SMail"
+          lipo -info "$APP/Contents/Helpers/SMailUpdater.app/Contents/MacOS/SMailUpdater"
+          plutil -p "$APP/Contents/Info.plist" | grep -i "CFBundleVersion\|CFBundleIdentifier\|CFBundleName"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP"
           plutil -p "$APP/Contents/Info.plist" | grep -i minimum
       - name: Pakk appen
         run: |
           cd build/Build/Products/Release
-          ditto -c -k --keepParent SikkerPost.app SikkerPost.zip
+          ditto -c -k --keepParent SMail.app SMail.zip
+          # For eldre versjoner (SikkerPost) som ser etter SikkerPost.zip med SikkerPost.app inni.
+          rm -rf legacy && mkdir legacy && ditto SMail.app legacy/SikkerPost.app
+          codesign --verify --deep --strict legacy/SikkerPost.app
+          ditto -c -k --keepParent legacy/SikkerPost.app SikkerPost.zip
           echo "${{ github.run_number }}" > versjon.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SikkerPost-app
-          path: build/Build/Products/Release/SikkerPost.zip
+          name: SMail-app
+          path: build/Build/Products/Release/SMail.zip
       - name: Publiser som nedlasting (Release)
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cd build/Build/Products/Release
           gh release delete siste --yes --cleanup-tag || true
-          gh release create siste build/Build/Products/Release/SikkerPost.zip build/Build/Products/Release/versjon.txt \
+          gh release create siste SMail.zip SikkerPost.zip versjon.txt \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease \
-            --title "SikkerPost – siste versjon" \
-            --notes "Last ned SikkerPost.zip, pakk ut og dra SikkerPost.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel»."
+            --title "SMail – siste versjon" \
+            --notes "Last ned SMail.zip, pakk ut og dra SMail.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel». (SikkerPost.zip er den samme appen, for eldre versjoner som oppdaterer seg selv.)"

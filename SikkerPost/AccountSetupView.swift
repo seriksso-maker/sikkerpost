@@ -18,7 +18,7 @@ struct AccountSetupView: View {
         VStack(spacing: 0) {
             VStack(spacing: 6) {
                 Image(systemName: "checkmark.shield").font(.system(size: 44)).foregroundColor(Theme.accent)
-                Text("SikkerPost").font(.largeTitle.bold())
+                Text("SMail").font(.largeTitle.bold())
                 HStack(spacing: 16) {
                     CheckLine(text: "Kryptert tilkobling", color: Theme.good)
                     CheckLine(text: "Passord i nøkkelringen", color: Theme.good)
