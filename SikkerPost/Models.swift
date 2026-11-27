@@ -63,6 +63,8 @@ struct MessageSummary: Identifiable, Hashable {
     var subject: String
     var date: Date?
     var seen: Bool
+    var replyTo: String = ""
+    var authResults: String = ""
     var id: UInt32 { uid }
 }
 
@@ -82,4 +84,6 @@ struct MessageBody {
     var plainText: String?
     var html: String?
     var attachments: [Attachment]
+    var replyTo: String = ""
+    var authResults: String = ""
 }

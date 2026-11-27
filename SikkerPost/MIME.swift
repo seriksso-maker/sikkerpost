@@ -95,6 +95,9 @@ enum MIME {
             messageID: header("message-id", in: headers) ?? "",
             plainText: nil, html: nil, attachments: [])
 
+        result.replyTo = decodeEncodedWords(header("reply-to", in: headers) ?? "")
+        // Den øverste Authentication-Results er lagt til av vår egen e-postserver.
+        result.authResults = header("authentication-results", in: headers) ?? ""
         walk(headers: headers, body: bodyText, into: &result, depth: 0)
         return result
     }

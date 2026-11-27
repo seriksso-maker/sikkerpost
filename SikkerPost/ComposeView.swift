@@ -26,13 +26,13 @@ struct ComposeView: View {
             }
 
             HStack {
-                Label("Sendes kryptert til serveren", systemImage: "lock.fill")
-                    .font(.caption).foregroundStyle(.secondary)
+                CheckLine(text: "Sendes kryptert til serveren", color: Theme.good)
                 Spacer()
                 if sending { ProgressView().controlSize(.small) }
                 Button("Avbryt") { store.showCompose = false }
                     .keyboardShortcut(.cancelAction)
                 Button("Send") { Task { await send() } }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || store.draft.to.trimmingCharacters(in: .whitespaces).isEmpty)
             }

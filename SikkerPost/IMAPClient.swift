@@ -48,7 +48,12 @@ actor IMAPClient {
 
     /// Velger innboksen og returnerer antall meldinger.
     func selectInbox() async throws -> Int {
-        let responses = try await command("SELECT INBOX")
+        try await select("INBOX", readOnly: false)
+    }
+
+    /// Velger en mappe. `readOnly` (EXAMINE) endrer ingenting på serveren.
+    func select(_ mailbox: String, readOnly: Bool) async throws -> Int {
+        let responses = try await command("\(readOnly ? "EXAMINE" : "SELECT") \(quote(mailbox))")
         for r in responses {
             let parts = r.text.split(separator: " ")
             if parts.count >= 3, parts[0] == "*", parts[2].uppercased() == "EXISTS", let n = Int(parts[1]) {
@@ -64,7 +69,7 @@ actor IMAPClient {
         guard exists > 0 else { return [] }
         let start = max(1, exists - count + 1)
         let responses = try await command(
-            "FETCH \(start):\(exists) (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+            "FETCH \(start):\(exists) (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS)])")
 
         var result: [MessageSummary] = []
         for r in responses where r.text.contains(" FETCH (") {
@@ -77,7 +82,9 @@ actor IMAPClient {
             result.append(MessageSummary(uid: uid,
                                          from: from.isEmpty ? "(ukjent avsender)" : from,
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
-                                         date: date, seen: seen))
+                                         date: date, seen: seen,
+                                         replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
+                                         authResults: MIME.header("authentication-results", in: headers) ?? ""))
         }
         return result.sorted { $0.uid > $1.uid }
     }
@@ -90,6 +97,80 @@ actor IMAPClient {
             throw MailError.server("Fant ikke meldingen.")
         }
         return MIME.parseMessage(raw)
+    }
+
+    // MARK: - Mapper
+
+    struct SpecialFolders {
+        var sent: String?
+        var junk: String?
+    }
+
+    /// Finner mappene for sendt e-post og søppelpost (RFC 6154), uansett hva de heter på ditt språk.
+    func specialFolders() async throws -> SpecialFolders {
+        let responses = try await command("LIST \"\" \"*\"")
+        var folders = SpecialFolders()
+        for r in responses where r.text.uppercased().hasPrefix("* LIST (") {
+            guard let close = r.text.firstIndex(of: ")"),
+                  let name = Self.mailboxName(fromListLine: r.text, literals: r.literals) else { continue }
+            let attrs = r.text[..<close].lowercased()
+            if attrs.contains("\\sent"), folders.sent == nil { folders.sent = name }
+            if attrs.contains("\\junk"), folders.junk == nil { folders.junk = name }
+        }
+        return folders
+    }
+
+    /// Adressene du har sendt e-post til (fra de siste `limit` sendte meldingene).
+    /// Brukes til å kjenne igjen avsendere. Holdes bare i minnet.
+    func sentRecipients(limit: Int) async throws -> Set<String> {
+        guard let sent = try await specialFolders().sent else { return [] }
+        let exists = try await select(sent, readOnly: true)
+        guard exists > 0 else { return [] }
+        let start = max(1, exists - limit + 1)
+        let responses = try await command("FETCH \(start):\(exists) (BODY.PEEK[HEADER.FIELDS (TO CC)])")
+        var result = Set<String>()
+        for r in responses {
+            for literal in r.literals {
+                result.formUnion(Safety.emailAddresses(in: MIME.latin1(literal)))
+            }
+        }
+        return result
+    }
+
+    /// Flytter en melding fra innboksen til en annen mappe.
+    func move(uid: UInt32, to folder: String) async throws {
+        _ = try await selectInbox()
+        do {
+            try await command("UID MOVE \(uid) \(quote(folder))")
+        } catch {
+            // Eldre servere uten MOVE: kopier, merk som slettet, og fjern bare denne meldingen.
+            try await command("UID COPY \(uid) \(quote(folder))")
+            try await command("UID STORE \(uid) +FLAGS.SILENT (\\Deleted)")
+            _ = try? await command("UID EXPUNGE \(uid)")
+        }
+    }
+
+    /// Henter mappenavnet fra en LIST-linje: `* LIST (\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"`.
+    static func mailboxName(fromListLine text: String, literals: [Data]) -> String? {
+        if let literal = literals.last { return String(decoding: literal, as: UTF8.self) }
+        let line = text.trimmingCharacters(in: .whitespaces)
+        guard line.hasSuffix("\"") else {
+            return line.split(separator: " ").last.map(String.init)
+        }
+        var chars = Array(line.dropLast())
+        var name: [Character] = []
+        while let c = chars.popLast() {
+            if c == "\"" {
+                if chars.last == "\\" {
+                    chars.removeLast()
+                    name.append(c)
+                    continue
+                }
+                return String(name.reversed())
+            }
+            name.append(c)
+        }
+        return nil
     }
 
     // MARK: - Protokoll

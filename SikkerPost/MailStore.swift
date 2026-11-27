@@ -13,6 +13,13 @@ final class MailStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var showCompose = false
     @Published var draft = OutgoingDraft()
+    /// Adresser du har sendt e-post til. Hentes fra «Sendt»-mappen og holdes bare i minnet.
+    @Published var knownSenders: Set<String> = []
+    /// Adresser du selv har sagt at du stoler på.
+    @Published var trustedSenders: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "trustedSenders.v1") ?? [])
+    @Published var searchText = ""
+    private var junkFolder: String?
+    private var loadedKnownSenders = false
 
     private let fetchCount = 50
 
@@ -43,6 +50,9 @@ final class MailStore: ObservableObject {
         messages = []
         currentMessage = nil
         selectedUID = nil
+        knownSenders = []
+        loadedKnownSenders = false
+        junkFolder = nil
     }
 
     private func password() throws -> String {
@@ -59,8 +69,16 @@ final class MailStore: ObservableObject {
         do {
             let client = try await IMAPClient.connect(account: account, password: try password())
             let list = try await client.fetchRecent(count: fetchCount)
-            await client.logout()
             messages = list
+            if !loadedKnownSenders {
+                // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
+                if let folders = try? await client.specialFolders() { junkFolder = folders.junk }
+                if let known = try? await client.sentRecipients(limit: 300) {
+                    knownSenders = known
+                    loadedKnownSenders = true
+                }
+            }
+            await client.logout()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -78,6 +96,56 @@ final class MailStore: ObservableObject {
             guard selectedUID == uid else { return }   // brukeren har valgt en annen melding imens
             currentMessage = body
             if let i = messages.firstIndex(where: { $0.uid == uid }) { messages[i].seen = true }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Sikkerhet
+
+    var filteredMessages: [MessageSummary] {
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return messages }
+        return messages.filter { $0.from.lowercased().contains(q) || $0.subject.lowercased().contains(q) }
+    }
+
+    var unreadCount: Int { messages.filter { !$0.seen }.count }
+
+    func assessment(for m: MessageSummary) -> SafetyAssessment {
+        Safety.assess(from: m.from, replyTo: m.replyTo, subject: m.subject, authResults: m.authResults,
+                      known: knownSenders, trusted: trustedSenders)
+    }
+
+    func assessment(for m: MessageBody) -> SafetyAssessment {
+        Safety.assess(from: m.from, replyTo: m.replyTo, subject: m.subject, authResults: m.authResults,
+                      known: knownSenders, trusted: trustedSenders)
+    }
+
+    func trustSender(of m: MessageBody) {
+        let address = MIME.address(from: m.from).lowercased()
+        guard !address.isEmpty else { return }
+        trustedSenders.insert(address)
+        UserDefaults.standard.set(Array(trustedSenders).sorted(), forKey: "trustedSenders.v1")
+    }
+
+    /// Flytter den åpne e-posten til søppelpost-mappen på serveren.
+    func moveCurrentToJunk() async {
+        guard let account, let uid = selectedUID else { return }
+        do {
+            let client = try await IMAPClient.connect(account: account, password: try password())
+            var folder = junkFolder
+            if folder == nil { folder = try await client.specialFolders().junk }
+            guard let folder else {
+                await client.logout()
+                errorMessage = "Fant ingen søppelpost-mappe på serveren."
+                return
+            }
+            junkFolder = folder
+            try await client.move(uid: uid, to: folder)
+            await client.logout()
+            messages.removeAll { $0.uid == uid }
+            selectedUID = nil
+            currentMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }

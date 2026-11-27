@@ -17,10 +17,14 @@ struct AccountSetupView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 6) {
-                Image(systemName: "lock.shield").font(.system(size: 40)).foregroundStyle(.tint)
+                Image(systemName: "checkmark.shield").font(.system(size: 44)).foregroundColor(Theme.accent)
                 Text("SikkerPost").font(.largeTitle.bold())
-                Text("Kryptert tilkobling · Passord i nøkkelringen · Ingen sporing")
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    CheckLine(text: "Kryptert tilkobling", color: Theme.good)
+                    CheckLine(text: "Passord i nøkkelringen", color: Theme.good)
+                    CheckLine(text: "Ingen sporing", color: Theme.good)
+                }
+                .padding(.top, 4)
             }
             .padding(.top, 28).padding(.bottom, 12)
 
@@ -61,6 +65,7 @@ struct AccountSetupView: View {
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                     Button("Koble til") { Task { await connect() } }
+                        .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(busy || email.isEmpty || password.isEmpty || imapHost.isEmpty || smtpHost.isEmpty)
                 }

@@ -36,5 +36,7 @@ struct RootView: View {
                 MailboxView()
             }
         }
+        .accentColor(Theme.accent)
+        .tint(Theme.accent)
     }
 }
