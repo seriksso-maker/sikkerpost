@@ -23,8 +23,12 @@ struct UpdateError: LocalizedError {
 @MainActor
 final class Updater: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
-    private let label = NSTextField(labelWithString: "Laster ned ny versjon av SikkerPost …")
-    private let progress = NSProgressIndicator()
+    private var label: NSTextField!
+    private var progress: NSProgressIndicator!
+
+    nonisolated override init() {
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildWindow()
@@ -36,6 +40,8 @@ final class Updater: NSObject, NSApplicationDelegate {
                           styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Oppdaterer SikkerPost"
         let content = NSView(frame: window.contentRect(forFrameRect: window.frame))
+        label = NSTextField(labelWithString: "Laster ned ny versjon av SikkerPost …")
+        progress = NSProgressIndicator()
 
         label.frame = NSRect(x: 24, y: 62, width: 332, height: 20)
         label.font = .systemFont(ofSize: 13)
