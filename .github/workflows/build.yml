@@ -34,6 +34,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP"
           plutil -p "$APP/Contents/Info.plist" | grep -i minimum
+          ls -l "$APP/Contents/Resources/AppIcon.icns"
       - name: Pakk appen
         run: |
           cd build/Build/Products/Release
