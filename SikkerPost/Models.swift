@@ -65,6 +65,7 @@ struct MessageSummary: Identifiable, Hashable {
     var seen: Bool
     var replyTo: String = ""
     var authResults: String = ""
+    var to: String = ""
     var id: UInt32 { uid }
 }
 
@@ -86,4 +87,75 @@ struct MessageBody {
     var attachments: [Attachment]
     var replyTo: String = ""
     var authResults: String = ""
+}
+
+/// En mappe på e-postserveren.
+struct MailFolder: Identifiable, Hashable {
+    /// Rekkefølgen her er rekkefølgen i mapperuta.
+    enum Kind: Int {
+        case inbox, drafts, sent, flagged, archive, junk, trash, other
+    }
+
+    let path: String
+    let kind: Kind
+    var id: String { path }
+
+    static let inbox = MailFolder(path: "INBOX", kind: .inbox)
+
+    var displayName: String {
+        switch kind {
+        case .inbox: return "Innboks"
+        case .drafts: return "Utkast"
+        case .sent: return "Sendte elementer"
+        case .flagged: return "Merket med stjerne"
+        case .archive: return "Arkiv"
+        case .junk: return "Søppelpost"
+        case .trash: return "Slettede elementer"
+        case .other:
+            let decoded = MailFolder.decodeModifiedUTF7(path)
+            return decoded.replacingOccurrences(of: "[Gmail]/", with: "")
+        }
+    }
+
+    var icon: String {
+        switch kind {
+        case .inbox: return "tray"
+        case .drafts: return "doc"
+        case .sent: return "paperplane"
+        case .flagged: return "star"
+        case .archive: return "archivebox"
+        case .junk: return "xmark.bin"
+        case .trash: return "trash"
+        case .other: return "folder"
+        }
+    }
+
+    /// IMAP-mappenavn med æ, ø, å er kodet som «modified UTF-7» (RFC 3501), f.eks. «Kj&APg-p» = «Kjøp».
+    static func decodeModifiedUTF7(_ s: String) -> String {
+        var out = ""
+        var i = s.startIndex
+        while i < s.endIndex {
+            let c = s[i]
+            guard c == "&", let dash = s[i...].firstIndex(of: "-") else {
+                out.append(c)
+                i = s.index(after: i)
+                continue
+            }
+            let encoded = s[s.index(after: i)..<dash]
+            if encoded.isEmpty {
+                out.append("&")
+            } else {
+                var b64 = encoded.replacingOccurrences(of: ",", with: "/")
+                while b64.count % 4 != 0 { b64.append("=") }
+                if let data = Data(base64Encoded: b64),
+                   let text = String(data: data, encoding: .utf16BigEndian) {
+                    out += text
+                } else {
+                    out += "&" + encoded + "-"
+                }
+            }
+            i = s.index(after: dash)
+        }
+        return out
+    }
 }

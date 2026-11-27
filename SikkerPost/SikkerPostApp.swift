@@ -8,7 +8,7 @@ struct SikkerPostApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 1000, minHeight: 600)
         }
         .commands {
             CommandGroup(replacing: .newItem) {

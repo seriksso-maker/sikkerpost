@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 final class MailStore: ObservableObject {
     @Published var account: Account? = Account.load()
+    @Published var folders: [MailFolder] = [.inbox]
+    @Published var selectedFolder: MailFolder = .inbox
+    @Published var inboxUnread = 0
     @Published var messages: [MessageSummary] = []
     @Published var selectedUID: UInt32?
     @Published var currentMessage: MessageBody?
@@ -13,14 +16,15 @@ final class MailStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var showCompose = false
     @Published var draft = OutgoingDraft()
-    /// Adresser du har sendt e-post til. Hentes fra «Sendt»-mappen og holdes bare i minnet.
+    @Published var searchText = ""
+    @Published var unreadOnly = false
+    /// Adresser du har sendt e-post til. Hentes fra «Sendte elementer» og holdes bare i minnet.
     @Published var knownSenders: Set<String> = []
     /// Adresser du selv har sagt at du stoler på.
     @Published var trustedSenders: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "trustedSenders.v1") ?? [])
-    @Published var searchText = ""
-    private var junkFolder: String?
-    private var loadedKnownSenders = false
 
+    private var loadedFolders = false
+    private var loadedKnownSenders = false
     private let fetchCount = 50
 
     struct OutgoingDraft {
@@ -50,14 +54,21 @@ final class MailStore: ObservableObject {
         messages = []
         currentMessage = nil
         selectedUID = nil
+        folders = [.inbox]
+        selectedFolder = .inbox
+        inboxUnread = 0
         knownSenders = []
+        loadedFolders = false
         loadedKnownSenders = false
-        junkFolder = nil
     }
 
     private func password() throws -> String {
         guard let a = account else { throw MailError.invalidInput("Ingen konto.") }
         return try Keychain.password(for: a.email)
+    }
+
+    private func folder(_ kind: MailFolder.Kind) -> MailFolder? {
+        folders.first { $0.kind == kind }
     }
 
     // MARK: - Lese
@@ -68,20 +79,33 @@ final class MailStore: ObservableObject {
         defer { isLoading = false }
         do {
             let client = try await IMAPClient.connect(account: account, password: try password())
-            let list = try await client.fetchRecent(count: fetchCount)
-            messages = list
-            if !loadedKnownSenders {
-                // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
-                if let folders = try? await client.specialFolders() { junkFolder = folders.junk }
-                if let known = try? await client.sentRecipients(limit: 300) {
-                    knownSenders = known
-                    loadedKnownSenders = true
-                }
+            if !loadedFolders, let list = try? await client.listFolders(), !list.isEmpty {
+                folders = list
+                loadedFolders = true
+            }
+            let folderPath = selectedFolder.path
+            let list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
+            if selectedFolder.path == folderPath { messages = list }
+            if let n = try? await client.unseenCount("INBOX") { inboxUnread = n }
+            // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
+            if !loadedKnownSenders, let sent = folder(.sent),
+               let known = try? await client.sentRecipients(sentFolder: sent.path, limit: 300) {
+                knownSenders = known
+                loadedKnownSenders = true
             }
             await client.logout()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    func select(folder: MailFolder) async {
+        guard folder != selectedFolder else { return }
+        selectedFolder = folder
+        messages = []
+        selectedUID = nil
+        currentMessage = nil
+        await refresh()
     }
 
     func open(uid: UInt32) async {
@@ -91,25 +115,98 @@ final class MailStore: ObservableObject {
         defer { isLoadingMessage = false }
         do {
             let client = try await IMAPClient.connect(account: account, password: try password())
-            let body = try await client.fetchMessage(uid: uid)
+            let body = try await client.fetchMessage(uid: uid, mailbox: selectedFolder.path)
             await client.logout()
             guard selectedUID == uid else { return }   // brukeren har valgt en annen melding imens
             currentMessage = body
-            if let i = messages.firstIndex(where: { $0.uid == uid }) { messages[i].seen = true }
+            if let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
+                messages[i].seen = true
+                if selectedFolder.kind == .inbox { inboxUnread = max(0, inboxUnread - 1) }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Velger neste (+1) eller forrige (-1) e-post i lista.
+    func selectAdjacent(_ step: Int) {
+        let list = visibleMessages
+        guard !list.isEmpty else { return }
+        guard let uid = selectedUID, let i = list.firstIndex(where: { $0.uid == uid }) else {
+            selectedUID = list.first?.uid
+            return
+        }
+        let j = min(max(i + step, 0), list.count - 1)
+        selectedUID = list[j].uid
+    }
+
+    var visibleMessages: [MessageSummary] {
+        var list = messages
+        if unreadOnly { list = list.filter { !$0.seen || $0.uid == selectedUID } }
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        if !q.isEmpty {
+            list = list.filter {
+                $0.from.lowercased().contains(q) || $0.subject.lowercased().contains(q) || $0.to.lowercased().contains(q)
+            }
+        }
+        return list
+    }
+
+    /// I Sendt og Utkast er det mottakeren som er interessant, ikke deg selv.
+    var showsRecipients: Bool {
+        selectedFolder.kind == .sent || selectedFolder.kind == .drafts
+    }
+
+    // MARK: - Flytte
+
+    var canArchive: Bool { folder(.archive) != nil && selectedFolder.kind == .inbox }
+    var canMoveToJunk: Bool { folder(.junk) != nil && selectedFolder.kind != .junk }
+
+    func deleteCurrent() async {
+        guard selectedFolder.kind != .trash else {
+            errorMessage = "E-posten ligger allerede i «Slettede elementer». Den slettes for godt av Gmail etter 30 dager."
+            return
+        }
+        await moveCurrent(to: .trash, missing: "Fant ingen mappe for slettede elementer på serveren.")
+    }
+
+    func archiveCurrent() async {
+        await moveCurrent(to: .archive, missing: "Fant ingen arkivmappe på serveren.")
+    }
+
+    func moveCurrentToJunk() async {
+        await moveCurrent(to: .junk, missing: "Fant ingen søppelpost-mappe på serveren.")
+    }
+
+    private func moveCurrent(to kind: MailFolder.Kind, missing: String) async {
+        guard let account, let uid = selectedUID else { return }
+        guard let target = folder(kind) else {
+            errorMessage = missing
+            return
+        }
+        let source = selectedFolder.path
+        do {
+            let client = try await IMAPClient.connect(account: account, password: try password())
+            try await client.move(uid: uid, from: source, to: target.path)
+            await client.logout()
+            let list = visibleMessages
+            var nextUID: UInt32? = nil
+            if let i = list.firstIndex(where: { $0.uid == uid }) {
+                if i + 1 < list.count {
+                    nextUID = list[i + 1].uid
+                } else if i > 0 {
+                    nextUID = list[i - 1].uid
+                }
+            }
+            messages.removeAll { $0.uid == uid }
+            currentMessage = nil
+            selectedUID = nextUID
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     // MARK: - Sikkerhet
-
-    var filteredMessages: [MessageSummary] {
-        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return messages }
-        return messages.filter { $0.from.lowercased().contains(q) || $0.subject.lowercased().contains(q) }
-    }
-
-    var unreadCount: Int { messages.filter { !$0.seen }.count }
 
     func assessment(for m: MessageSummary) -> SafetyAssessment {
         Safety.assess(from: m.from, replyTo: m.replyTo, subject: m.subject, authResults: m.authResults,
@@ -128,29 +225,6 @@ final class MailStore: ObservableObject {
         UserDefaults.standard.set(Array(trustedSenders).sorted(), forKey: "trustedSenders.v1")
     }
 
-    /// Flytter den åpne e-posten til søppelpost-mappen på serveren.
-    func moveCurrentToJunk() async {
-        guard let account, let uid = selectedUID else { return }
-        do {
-            let client = try await IMAPClient.connect(account: account, password: try password())
-            var folder = junkFolder
-            if folder == nil { folder = try await client.specialFolders().junk }
-            guard let folder else {
-                await client.logout()
-                errorMessage = "Fant ingen søppelpost-mappe på serveren."
-                return
-            }
-            junkFolder = folder
-            try await client.move(uid: uid, to: folder)
-            await client.logout()
-            messages.removeAll { $0.uid == uid }
-            selectedUID = nil
-            currentMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
     // MARK: - Skrive
 
     func compose() {
@@ -158,17 +232,49 @@ final class MailStore: ObservableObject {
         showCompose = true
     }
 
-    func reply() {
+    func reply() { startReply(all: false) }
+    func replyAll() { startReply(all: true) }
+
+    private func startReply(all: Bool) {
         guard let m = currentMessage else { return }
         var d = OutgoingDraft()
-        d.to = MIME.address(from: m.from)
-        d.subject = m.subject.lowercased().hasPrefix("re:") ? m.subject : "Re: \(m.subject)"
-        let quoted = (m.plainText ?? HTMLText.strip(m.html ?? ""))
-            .components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
-        d.body = "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(quoted)"
+        let replyAddress = MIME.address(from: m.replyTo.isEmpty ? m.from : m.replyTo)
+        d.to = replyAddress
+        if all {
+            let me = account?.email.lowercased() ?? ""
+            let others = Safety.emailAddresses(in: m.to + "," + m.cc)
+                .filter { $0 != me && $0 != replyAddress.lowercased() }
+                .sorted()
+            d.cc = others.joined(separator: ", ")
+        }
+        d.subject = Self.prefixed(m.subject, with: "Re:", alternatives: ["re:", "sv:"])
+        d.body = "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(Self.quote(m))"
         d.inReplyTo = m.messageID
         draft = d
         showCompose = true
+    }
+
+    func forward() {
+        guard let m = currentMessage else { return }
+        var d = OutgoingDraft()
+        d.subject = Self.prefixed(m.subject, with: "VS:", alternatives: ["vs:", "fw:", "fwd:"])
+        var header = "\n\n---------- Videresendt e-post ----------\nFra: \(m.from)\n"
+        if let date = m.date { header += "Dato: \(date.formatted(date: .long, time: .shortened))\n" }
+        header += "Emne: \(m.subject)\nTil: \(m.to)\n"
+        if !m.cc.isEmpty { header += "Kopi: \(m.cc)\n" }
+        d.body = header + "\n" + (m.plainText ?? HTMLText.strip(m.html ?? ""))
+        draft = d
+        showCompose = true
+    }
+
+    private static func prefixed(_ subject: String, with prefix: String, alternatives: [String]) -> String {
+        let lower = subject.lowercased()
+        return alternatives.contains(where: { lower.hasPrefix($0) }) ? subject : "\(prefix) \(subject)"
+    }
+
+    private static func quote(_ m: MessageBody) -> String {
+        (m.plainText ?? HTMLText.strip(m.html ?? ""))
+            .components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
     }
 
     func send() async throws {

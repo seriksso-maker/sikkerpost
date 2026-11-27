@@ -1,44 +1,67 @@
 import SwiftUI
 
+/// Skrive ny e-post: Send-knapp øverst, felt for mottakere og emne, og selve teksten under.
 struct ComposeView: View {
     @EnvironmentObject var store: MailStore
     @State private var sending = false
     @State private var error: String?
 
+    private var canSend: Bool {
+        !sending && !store.draft.to.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                TextField("Til", text: $store.draft.to, prompt: Text("navn@eksempel.no, …"))
-                TextField("Kopi", text: $store.draft.cc)
-                TextField("Emne", text: $store.draft.subject)
-            }
-            .padding([.horizontal, .top])
+            HStack(spacing: 10) {
+                Button { Task { await send() } } label: {
+                    Label("Send", systemImage: "paperplane.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(canSend ? Theme.accent : Theme.muted))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canSend)
+                .help("Send (⌘↩)")
 
-            TextEditor(text: $store.draft.body)
-                .font(.body)
-                .padding(8)
-                .frame(minHeight: 280)
+                if sending { ProgressView().controlSize(.small) }
+                Spacer()
+                CheckLine(text: "Sendes kryptert", color: Theme.good)
+                Button("Forkast") { store.showCompose = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Theme.ribbon)
+            Divider()
+
+            FieldRow(label: "Til") {
+                TextField("", text: $store.draft.to, prompt: Text("navn@eksempel.no, …"))
+            }
+            FieldRow(label: "Kopi") {
+                TextField("", text: $store.draft.cc)
+            }
+            FieldRow(label: "Emne") {
+                TextField("", text: $store.draft.subject, prompt: Text("Legg til et emne"))
+            }
 
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                Label(error, systemImage: "exclamationmark.triangle.fill")
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.red).padding(.horizontal)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(Theme.warnText)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.warnSoft)
             }
 
-            HStack {
-                CheckLine(text: "Sendes kryptert til serveren", color: Theme.good)
-                Spacer()
-                if sending { ProgressView().controlSize(.small) }
-                Button("Avbryt") { store.showCompose = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Send") { Task { await send() } }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(sending || store.draft.to.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding()
+            TextEditor(text: $store.draft.body)
+                .font(.system(size: 13.5))
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(minHeight: 280)
         }
-        .frame(minWidth: 600, minHeight: 460)
+        .background(Theme.canvas)
+        .frame(minWidth: 640, minHeight: 480)
     }
 
     private func send() async {
@@ -49,6 +72,27 @@ struct ComposeView: View {
             try await store.send()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct FieldRow<Field: View>: View {
+    let label: String
+    @ViewBuilder let field: () -> Field
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(label)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(Theme.neutralText)
+                    .frame(width: 44, alignment: .leading)
+                field()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            Divider().padding(.leading, 14)
         }
     }
 }

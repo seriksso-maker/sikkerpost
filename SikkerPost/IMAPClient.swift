@@ -63,13 +63,13 @@ actor IMAPClient {
         return 0
     }
 
-    /// Henter avsender/emne/dato for de nyeste `count` meldingene.
-    func fetchRecent(count: Int) async throws -> [MessageSummary] {
-        let exists = try await selectInbox()
+    /// Henter avsender/emne/dato for de nyeste `count` meldingene i en mappe.
+    func fetchRecent(mailbox: String = "INBOX", count: Int) async throws -> [MessageSummary] {
+        let exists = try await select(mailbox, readOnly: true)
         guard exists > 0 else { return [] }
         let start = max(1, exists - count + 1)
         let responses = try await command(
-            "FETCH \(start):\(exists) (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS)])")
+            "FETCH \(start):\(exists) (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS)])")
 
         var result: [MessageSummary] = []
         for r in responses where r.text.contains(" FETCH (") {
@@ -84,14 +84,15 @@ actor IMAPClient {
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
                                          date: date, seen: seen,
                                          replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
-                                         authResults: MIME.header("authentication-results", in: headers) ?? ""))
+                                         authResults: MIME.header("authentication-results", in: headers) ?? "",
+                                         to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? "")))
         }
         return result.sorted { $0.uid > $1.uid }
     }
 
     /// Henter hele meldingen. Meldingen markeres samtidig som lest.
-    func fetchMessage(uid: UInt32) async throws -> MessageBody {
-        _ = try await selectInbox()
+    func fetchMessage(uid: UInt32, mailbox: String = "INBOX") async throws -> MessageBody {
+        _ = try await select(mailbox, readOnly: false)
         let responses = try await command("UID FETCH \(uid) (BODY[])")
         guard let raw = responses.first(where: { $0.text.contains(" FETCH (") })?.literals.first else {
             throw MailError.server("Fant ikke meldingen.")
@@ -99,32 +100,50 @@ actor IMAPClient {
         return MIME.parseMessage(raw)
     }
 
-    // MARK: - Mapper
-
-    struct SpecialFolders {
-        var sent: String?
-        var junk: String?
+    /// Antall uleste meldinger i en mappe (uten å åpne den).
+    func unseenCount(_ mailbox: String) async throws -> Int {
+        let responses = try await command("STATUS \(quote(mailbox)) (UNSEEN)")
+        for r in responses where r.text.uppercased().contains("UNSEEN") {
+            if let n = Self.number(after: "UNSEEN ", in: r.text.uppercased()) { return Int(n) }
+        }
+        return 0
     }
 
-    /// Finner mappene for sendt e-post og søppelpost (RFC 6154), uansett hva de heter på ditt språk.
-    func specialFolders() async throws -> SpecialFolders {
+    // MARK: - Mapper
+
+    /// Alle mapper på kontoen. Spesialmappene (RFC 6154) kjennes igjen uansett hva de heter på ditt språk.
+    func listFolders() async throws -> [MailFolder] {
         let responses = try await command("LIST \"\" \"*\"")
-        var folders = SpecialFolders()
+        var folders: [MailFolder] = []
         for r in responses where r.text.uppercased().hasPrefix("* LIST (") {
             guard let close = r.text.firstIndex(of: ")"),
-                  let name = Self.mailboxName(fromListLine: r.text, literals: r.literals) else { continue }
+                  let path = Self.mailboxName(fromListLine: r.text, literals: r.literals) else { continue }
             let attrs = r.text[..<close].lowercased()
-            if attrs.contains("\\sent"), folders.sent == nil { folders.sent = name }
-            if attrs.contains("\\junk"), folders.junk == nil { folders.junk = name }
+            if attrs.contains("\\noselect") || attrs.contains("\\nonexistent") { continue }
+            let kind: MailFolder.Kind
+            if path.uppercased() == "INBOX" { kind = .inbox }
+            else if attrs.contains("\\drafts") { kind = .drafts }
+            else if attrs.contains("\\sent") { kind = .sent }
+            else if attrs.contains("\\flagged") { kind = .flagged }
+            else if attrs.contains("\\all") || attrs.contains("\\archive") { kind = .archive }
+            else if attrs.contains("\\junk") { kind = .junk }
+            else if attrs.contains("\\trash") { kind = .trash }
+            else if attrs.contains("\\important") { continue }   // Gmails «Viktig» – dobbelt opp med innboksen
+            else { kind = .other }
+            if folders.contains(where: { $0.path == path }) { continue }
+            folders.append(MailFolder(path: path, kind: kind))
         }
-        return folders
+        return folders.sorted {
+            $0.kind.rawValue != $1.kind.rawValue
+                ? $0.kind.rawValue < $1.kind.rawValue
+                : $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
     }
 
     /// Adressene du har sendt e-post til (fra de siste `limit` sendte meldingene).
     /// Brukes til å kjenne igjen avsendere. Holdes bare i minnet.
-    func sentRecipients(limit: Int) async throws -> Set<String> {
-        guard let sent = try await specialFolders().sent else { return [] }
-        let exists = try await select(sent, readOnly: true)
+    func sentRecipients(sentFolder: String, limit: Int) async throws -> Set<String> {
+        let exists = try await select(sentFolder, readOnly: true)
         guard exists > 0 else { return [] }
         let start = max(1, exists - limit + 1)
         let responses = try await command("FETCH \(start):\(exists) (BODY.PEEK[HEADER.FIELDS (TO CC)])")
@@ -137,9 +156,9 @@ actor IMAPClient {
         return result
     }
 
-    /// Flytter en melding fra innboksen til en annen mappe.
-    func move(uid: UInt32, to folder: String) async throws {
-        _ = try await selectInbox()
+    /// Flytter en melding fra én mappe til en annen.
+    func move(uid: UInt32, from source: String, to folder: String) async throws {
+        _ = try await select(source, readOnly: false)
         do {
             try await command("UID MOVE \(uid) \(quote(folder))")
         } catch {

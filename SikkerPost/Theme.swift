@@ -4,20 +4,33 @@ import AppKit
 /// Farger og små byggeklosser for utseendet «Trygghet først».
 /// Alle farger har en lys og en mørk variant som følger Macens innstilling.
 enum Theme {
-    static let accent      = dynamic(light: 0x0F6B5C, dark: 0x3FBFA0)
-    static let accentSoft  = dynamic(light: 0xDCEFE9, dark: 0x183B34)
-    static let accentText  = dynamic(light: 0x0B5548, dark: 0x8FE3CB)
-    static let good        = dynamic(light: 0x1A9A6C, dark: 0x4CC995)
-    static let warn        = dynamic(light: 0xB86A00, dark: 0xF0A63A)
-    static let warnSoft    = dynamic(light: 0xFFF6E8, dark: 0x3A2A12)
-    static let warnBorder  = dynamic(light: 0xF0D3A4, dark: 0x6B4A1C)
-    static let warnText    = dynamic(light: 0x6B4208, dark: 0xF6D29C)
-    static let neutralSoft = dynamic(light: 0xEEF1F0, dark: 0x2A2F2D)
-    static let neutralText = dynamic(light: 0x4B5853, dark: 0xB3BFBA)
-    static let muted       = dynamic(light: 0x9AA8A3, dark: 0x6C7A75)
-    static let canvas      = dynamic(light: 0xF6F8F7, dark: 0x1B1E1D)
-    static let card        = dynamic(light: 0xFFFFFF, dark: 0x242827)
-    static let line        = dynamic(light: 0xDDE5E1, dark: 0x343D3A)
+    // Blått og nøytralt, i samme ånd som vanlige kontorprogrammer.
+    static let accent      = dynamic(light: 0x0F6CBD, dark: 0x479EF5)
+    static let accentSoft  = dynamic(light: 0xEBF3FC, dark: 0x1F3550)
+    static let accentText  = dynamic(light: 0x0F548C, dark: 0x9CCBFF)
+    static let selection   = dynamic(light: 0xCFE4FA, dark: 0x234A73)
+    static let hover       = dynamic(light: 0xF0F0F0, dark: 0x333333)
+    static let good        = dynamic(light: 0x107C10, dark: 0x54B054)
+    static let warn        = dynamic(light: 0xBC4B09, dark: 0xF7A35C)
+    static let warnSoft    = dynamic(light: 0xFFF4CE, dark: 0x3D3214)
+    static let warnBorder  = dynamic(light: 0xF2D58A, dark: 0x6B5520)
+    static let warnText    = dynamic(light: 0x5C3D00, dark: 0xF6DFA0)
+    static let neutralSoft = dynamic(light: 0xF0F0F0, dark: 0x2E2E2E)
+    static let neutralText = dynamic(light: 0x616161, dark: 0xADADAD)
+    static let muted       = dynamic(light: 0x9E9E9E, dark: 0x707070)
+    static let ribbon      = dynamic(light: 0xF5F5F5, dark: 0x2B2B2B)
+    static let pane        = dynamic(light: 0xFAFAFA, dark: 0x242424)
+    static let canvas      = dynamic(light: 0xFFFFFF, dark: 0x1F1F1F)
+    static let card        = dynamic(light: 0xFFFFFF, dark: 0x1F1F1F)
+    static let line        = dynamic(light: 0xE0E0E0, dark: 0x3A3A3A)
+
+    /// Dempede farger til navnebobler, valgt ut fra navnet så samme person alltid får samme farge.
+    static let avatarColors: [UInt32] = [0x4F6BED, 0x0B6A0B, 0xC239B3, 0x8764B8, 0x038387, 0xCA5010, 0x986F0B, 0x00727A]
+
+    static func avatarColor(for name: String) -> Color {
+        let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        return Color(nsColor: NSColor(hex: avatarColors[sum % avatarColors.count]))
+    }
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -74,15 +87,15 @@ struct SenderAvatar: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(suspicious ? Theme.warnSoft : Theme.accentSoft)
+            Circle().fill(suspicious ? Theme.warn : Theme.avatarColor(for: name))
             if suspicious {
                 Image(systemName: "exclamationmark")
                     .font(.system(size: size * 0.42, weight: .bold))
-                    .foregroundColor(Theme.warn)
+                    .foregroundColor(.white)
             } else {
                 Text(Self.initials(name))
-                    .font(.system(size: size * 0.36, weight: .semibold))
-                    .foregroundColor(Theme.accentText)
+                    .font(.system(size: size * 0.38, weight: .semibold))
+                    .foregroundColor(.white)
             }
         }
         .frame(width: size, height: size)
