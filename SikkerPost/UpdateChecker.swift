@@ -1,0 +1,78 @@
+import AppKit
+import Foundation
+
+/// Ser etter nye versjoner på GitHub og starter oppdateringen med ett klikk.
+///
+/// Selve utbyttingen gjøres av hjelpeprogrammet «SikkerPostUpdater» inne i appen,
+/// fordi SikkerPost kjører i sandkassen og ikke kan endre seg selv.
+@MainActor
+final class UpdateChecker: ObservableObject {
+    static let versionURL = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/download/siste/versjon.txt")!
+
+    /// Byggenummeret til en nyere versjon, hvis det finnes en.
+    @Published var availableBuild: Int?
+    @Published var isChecking = false
+    @Published var showUpdatePrompt = false
+    @Published var message: String?
+
+    private var lastAutomaticCheck: Date?
+
+    var currentBuild: Int {
+        Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    }
+
+    var currentVersionText: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        return "\(v) (\(currentBuild))"
+    }
+
+    /// `manual`: brukeren valgte «Se etter oppdateringer» og skal alltid få et svar.
+    func check(manual: Bool) async {
+        if !manual {
+            if let last = lastAutomaticCheck, Date().timeIntervalSince(last) < 6 * 3600 { return }
+            lastAutomaticCheck = Date()
+        }
+        isChecking = true
+        defer { isChecking = false }
+        do {
+            let request = URLRequest(url: Self.versionURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let text = String(data: data.prefix(32), encoding: .utf8),
+                  let latest = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw URLError(.badServerResponse)
+            }
+            if latest > currentBuild {
+                availableBuild = latest
+                if manual { showUpdatePrompt = true }
+            } else {
+                availableBuild = nil
+                if manual { message = "Du har nyeste versjon av SikkerPost (\(currentVersionText))." }
+            }
+        } catch {
+            if manual { message = "Kunne ikke se etter oppdateringer. Sjekk internettforbindelsen og prøv igjen." }
+        }
+    }
+
+    /// Starter hjelpeprogrammet og lukker SikkerPost. Hjelpeprogrammet åpner den nye versjonen etterpå.
+    func installUpdate() {
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SikkerPostUpdater.app")
+        guard FileManager.default.fileExists(atPath: helper.path) else {
+            message = "Fant ikke oppdateringsprogrammet. Last ned SikkerPost på nytt fra nedlastingssiden."
+            return
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.arguments = [Bundle.main.bundleURL.path, String(ProcessInfo.processInfo.processIdentifier)]
+        config.createsNewApplicationInstance = true
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: helper, configuration: config) { _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    self.message = "Kunne ikke starte oppdateringen: \(error.localizedDescription)"
+                } else {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+}

@@ -23,11 +23,14 @@ jobs:
             -configuration Release -derivedDataPath build \
             -destination 'generic/platform=macOS' \
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGN_IDENTITY=- build
       - name: Sjekk appen
         run: |
           APP=build/Build/Products/Release/SikkerPost.app
           lipo -info "$APP/Contents/MacOS/SikkerPost"
+          lipo -info "$APP/Contents/Helpers/SikkerPostUpdater.app/Contents/MacOS/SikkerPostUpdater"
+          plutil -p "$APP/Contents/Info.plist" | grep -i CFBundleVersion
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP"
           plutil -p "$APP/Contents/Info.plist" | grep -i minimum
@@ -35,6 +38,7 @@ jobs:
         run: |
           cd build/Build/Products/Release
           ditto -c -k --keepParent SikkerPost.app SikkerPost.zip
+          echo "${{ github.run_number }}" > versjon.txt
       - uses: actions/upload-artifact@v4
         with:
           name: SikkerPost-app
@@ -45,7 +49,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete siste --yes --cleanup-tag || true
-          gh release create siste build/Build/Products/Release/SikkerPost.zip \
+          gh release create siste build/Build/Products/Release/SikkerPost.zip build/Build/Products/Release/versjon.txt \
             --target "$GITHUB_SHA" --prerelease \
             --title "SikkerPost – siste versjon" \
             --notes "Last ned SikkerPost.zip, pakk ut og dra SikkerPost.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel»."

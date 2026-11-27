@@ -9,11 +9,18 @@ targets:
     platform: macOS
     sources:
       - SikkerPost
+    dependencies:
+      - target: SikkerPostUpdater
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.steinar.sikkerpost
         PRODUCT_NAME: SikkerPost
-        MARKETING_VERSION: "0.3"
+        MARKETING_VERSION: "0.4"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
@@ -25,5 +32,27 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: YES
         CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        ONLY_ACTIVE_ARCH: NO
+        ARCHS: "arm64 x86_64"
+  SikkerPostUpdater:
+    type: application
+    platform: macOS
+    sources:
+      - SikkerPostUpdater
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: no.steinar.sikkerpost.updater
+        PRODUCT_NAME: SikkerPostUpdater
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: SikkerPost Oppdatering
+        INFOPLIST_KEY_LSUIElement: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        SKIP_INSTALL: YES
         ONLY_ACTIVE_ARCH: NO
         ARCHS: "arm64 x86_64"

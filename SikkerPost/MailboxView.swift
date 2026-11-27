@@ -68,6 +68,7 @@ private struct KeyboardShortcuts: View {
 
 struct RibbonBar: View {
     @EnvironmentObject var store: MailStore
+    @EnvironmentObject var updater: UpdateChecker
     @Binding var confirmSignOut: Bool
 
     var body: some View {
@@ -112,6 +113,18 @@ struct RibbonBar: View {
                 Task { await store.refresh() }
             }
             Spacer()
+            if updater.availableBuild != nil {
+                Button { updater.showUpdatePrompt = true } label: {
+                    Label("Ny versjon – oppdater", systemImage: "arrow.down.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.good)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().stroke(Theme.good))
+                }
+                .buttonStyle(.plain)
+                .help("En ny versjon av SikkerPost er klar. Klikk for å oppdatere.")
+                .padding(.trailing, 6)
+            }
             if store.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
             Menu {
                 Text(store.account?.email ?? "")
