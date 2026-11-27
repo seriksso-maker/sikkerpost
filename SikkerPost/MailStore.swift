@@ -23,6 +23,13 @@ final class MailStore: ObservableObject {
     /// Adresser du selv har sagt at du stoler på.
     @Published var trustedSenders: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "trustedSenders.v1") ?? [])
 
+    /// Valg for bilder fra internett. Lagres mellom oppstarter.
+    @Published var imagesAlwaysAll = UserDefaults.standard.bool(forKey: "images.all.v1")
+    @Published var imagesSenders: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "images.senders.v1") ?? [])
+    @Published var imagesDomains: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "images.domains.v1") ?? [])
+    /// «Last ned bilder» for én e-post gjelder bare til appen lukkes.
+    @Published var imagesThisSession: Set<String> = []
+
     private var loadedFolders = false
     private var loadedKnownSenders = false
     private let fetchCount = 50
@@ -223,6 +230,52 @@ final class MailStore: ObservableObject {
         guard !address.isEmpty else { return }
         trustedSenders.insert(address)
         UserDefaults.standard.set(Array(trustedSenders).sorted(), forKey: "trustedSenders.v1")
+    }
+
+    // MARK: - Bilder fra internett
+
+    func imagesAllowed(for m: MessageBody) -> Bool {
+        let address = MIME.address(from: m.from).lowercased()
+        return imagesAlwaysAll
+            || imagesSenders.contains(address)
+            || imagesDomains.contains(Safety.domain(of: address))
+            || imagesThisSession.contains(imageKey(m))
+    }
+
+    private func imageKey(_ m: MessageBody) -> String {
+        m.messageID.isEmpty ? "\(selectedFolder.path)#\(selectedUID ?? 0)" : m.messageID
+    }
+
+    func allowImagesOnce(_ m: MessageBody) {
+        imagesThisSession.insert(imageKey(m))
+    }
+
+    func allowImagesEverywhere() {
+        imagesAlwaysAll = true
+        UserDefaults.standard.set(true, forKey: "images.all.v1")
+    }
+
+    func allowImages(fromSenderOf m: MessageBody) {
+        imagesSenders.insert(MIME.address(from: m.from).lowercased())
+        UserDefaults.standard.set(Array(imagesSenders).sorted(), forKey: "images.senders.v1")
+    }
+
+    func allowImages(fromDomainOf m: MessageBody) {
+        let domain = Safety.domain(of: MIME.address(from: m.from).lowercased())
+        guard !domain.isEmpty else { return }
+        imagesDomains.insert(domain)
+        UserDefaults.standard.set(Array(imagesDomains).sorted(), forKey: "images.domains.v1")
+    }
+
+    /// Tilbake til standard: ingen bilder lastes ned automatisk.
+    func resetImageChoices() {
+        imagesAlwaysAll = false
+        imagesSenders = []
+        imagesDomains = []
+        imagesThisSession = []
+        for key in ["images.all.v1", "images.senders.v1", "images.domains.v1"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     // MARK: - Skrive

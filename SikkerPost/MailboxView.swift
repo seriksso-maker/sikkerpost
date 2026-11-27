@@ -129,6 +129,9 @@ struct RibbonBar: View {
             Menu {
                 Text(store.account?.email ?? "")
                 Divider()
+                Button("Ikke last ned bilder automatisk lenger") { store.resetImageChoices() }
+                    .disabled(!store.imagesAlwaysAll && store.imagesSenders.isEmpty && store.imagesDomains.isEmpty)
+                Divider()
                 Button("Logg ut og slett passord", role: .destructive) { confirmSignOut = true }
             } label: {
                 SenderAvatar(name: store.account?.displayName.isEmpty == false
@@ -462,6 +465,13 @@ struct MessageDetailView: View {
         _plainTextOnly = State(initialValue: assessment.level == .suspicious)
     }
 
+    private var imagesAllowed: Bool { store.imagesAllowed(for: message) }
+
+    private var showImagesBanner: Bool {
+        !plainTextOnly && message.html != nil && !imagesAllowed
+            && Safety.blockedRemoteContent(in: message.html) > 0
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
@@ -473,6 +483,12 @@ struct MessageDetailView: View {
                 WarningBanner(assessment: assessment,
                               onJunk: { Task { await store.moveCurrentToJunk() } },
                               onTrust: { store.trustSender(of: message) })
+                    .padding(.horizontal, 20).padding(.bottom, 10)
+            }
+
+            if showImagesBanner {
+                RemoteImagesBanner(message: message,
+                                   suspicious: assessment.level == .suspicious)
                     .padding(.horizontal, 20).padding(.bottom, 10)
             }
 
@@ -545,7 +561,8 @@ struct MessageDetailView: View {
 
     @ViewBuilder private var content: some View {
         if let html = message.html, !plainTextOnly {
-            SafeHTMLView(html: html)
+            SafeHTMLView(html: html, allowRemoteImages: imagesAllowed)
+                .id(imagesAllowed)
         } else {
             ScrollView {
                 Text(message.plainText ?? HTMLText.strip(message.html ?? ""))
@@ -561,10 +578,11 @@ struct MessageDetailView: View {
 
     private var footer: some View {
         let blocked = Safety.blockedRemoteContent(in: message.html)
+        let imagesText = blocked == 0 ? "Ingen sporing funnet"
+            : (imagesAllowed ? "Bilder lastet ned" : "\(blocked) eksterne bilder blokkert")
         return HStack(spacing: 16) {
             CheckLine(text: "Hentet kryptert", color: Theme.good)
-            CheckLine(text: blocked > 0 ? "\(blocked) eksterne bilder blokkert" : "Ingen sporing funnet",
-                      color: Theme.good)
+            CheckLine(text: imagesText, color: imagesAllowed && blocked > 0 ? Theme.muted : Theme.good)
             CheckLine(text: assessment.authText,
                       color: assessment.auth == .pass ? Theme.good : (assessment.auth == .fail ? Theme.warn : Theme.muted))
             Spacer()
@@ -631,5 +649,49 @@ struct WarningBanner: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 4).fill(Theme.warnSoft))
         .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.warnBorder))
+    }
+}
+
+/// Blå informasjonslinje: bilder er ikke lastet ned, med valg for å laste dem ned.
+struct RemoteImagesBanner: View {
+    @EnvironmentObject var store: MailStore
+    let message: MessageBody
+    let suspicious: Bool
+
+    private var address: String { MIME.address(from: message.from).lowercased() }
+    private var domain: String { Safety.domain(of: address) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "info.circle")
+                    .foregroundColor(Theme.neutralText)
+                (Text("Bilder er ikke lastet ned. ").fontWeight(.semibold)
+                    + Text("De ligger på nettet, og hvis de hentes, får avsenderen vite at du har åpnet e-posten.")
+                        .foregroundColor(Theme.neutralText))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 14) {
+                Button("Last ned bilder") { store.allowImagesOnce(message) }
+                if !suspicious {
+                    Button("Last ned bilder i all e-post") { store.allowImagesEverywhere() }
+                    if !address.isEmpty {
+                        Button("Alltid fra \(address)") { store.allowImages(fromSenderOf: message) }
+                            .lineLimit(1)
+                    }
+                    if !domain.isEmpty {
+                        Button("Alltid fra @\(domain)") { store.allowImages(fromDomainOf: message) }
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .buttonStyle(.link)
+            .font(.system(size: 12.5, weight: .semibold))
+        }
+        .font(.system(size: 12.5))
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.accentSoft))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.accent.opacity(0.25)))
     }
 }

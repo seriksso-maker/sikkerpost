@@ -11,13 +11,22 @@ import AppKit
 /// - Ingen informasjonskapsler eller cache lagres.
 struct SafeHTMLView: NSViewRepresentable {
     let html: String
+    /// Når brukeren har valgt å laste ned bilder: kun bilder over HTTPS slippes gjennom, alt annet er fortsatt blokkert.
+    var allowRemoteImages = false
 
-    private static let csp =
-        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; " +
-        "script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"
+    private var csp: String {
+        let img = allowRemoteImages ? "data: https:" : "data:"
+        return "default-src 'none'; img-src \(img); style-src 'unsafe-inline'; font-src data:; " +
+            "script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"
+    }
 
     private static let blockRules = """
     [{"trigger":{"url-filter":"^(https?|ftp|wss?|file):"},"action":{"type":"block"}}]
+    """
+
+    private static let allowImagesRules = """
+    [{"trigger":{"url-filter":"^(https?|ftp|wss?|file):"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^https:","resource-type":["image"]},"action":{"type":"ignore-previous-rules"}}]
     """
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -36,7 +45,8 @@ struct SafeHTMLView: NSViewRepresentable {
         coordinator.webView = web
 
         WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "SikkerPostBlockRemote", encodedContentRuleList: Self.blockRules
+            forIdentifier: allowRemoteImages ? "SikkerPostAllowImages" : "SikkerPostBlockRemote",
+            encodedContentRuleList: allowRemoteImages ? Self.allowImagesRules : Self.blockRules
         ) { list, _ in
             DispatchQueue.main.async {
                 if let list { web.configuration.userContentController.add(list) }
@@ -49,7 +59,7 @@ struct SafeHTMLView: NSViewRepresentable {
 
     func updateNSView(_ web: WKWebView, context: Context) {
         let doc = """
-        <meta http-equiv="Content-Security-Policy" content="\(Self.csp)">
+        <meta http-equiv="Content-Security-Policy" content="\(csp)">
         <meta name="referrer" content="no-referrer">
         <style>body{font:13px -apple-system,sans-serif;margin:16px;word-wrap:break-word}
         @media (prefers-color-scheme: dark){body{background:#1e1e1e;color:#ddd}a{color:#6cb4ff}}</style>
