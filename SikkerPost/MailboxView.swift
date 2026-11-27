@@ -5,7 +5,7 @@ struct MailboxView: View {
     @State private var confirmSignOut = false
 
     var body: some View {
-        NavigationSplitView {
+        HSplitView {
             List(store.messages, selection: $store.selectedUID) { msg in
                 MessageRow(message: msg).tag(msg.uid)
             }
@@ -16,17 +16,20 @@ struct MailboxView: View {
                     Text("Innboksen er tom").foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Innboks")
-            .navigationSplitViewColumnWidth(min: 280, ideal: 340)
-        } detail: {
-            if store.isLoadingMessage {
-                ProgressView()
-            } else if let m = store.currentMessage {
-                MessageDetailView(message: m)
-            } else {
-                Text("Velg en e-post").foregroundStyle(.secondary)
+            .frame(minWidth: 280, idealWidth: 340, maxWidth: 500)
+
+            Group {
+                if store.isLoadingMessage {
+                    ProgressView()
+                } else if let m = store.currentMessage {
+                    MessageDetailView(message: m)
+                } else {
+                    Text("Velg en e-post").foregroundStyle(.secondary)
+                }
             }
+            .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .navigationTitle("Innboks")
         .toolbar {
             ToolbarItemGroup {
                 Button { Task { await store.refresh() } } label: {

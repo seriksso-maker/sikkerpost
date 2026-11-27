@@ -53,6 +53,8 @@ struct AccountSetupView: View {
 
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 HStack {
@@ -63,7 +65,7 @@ struct AccountSetupView: View {
                         .disabled(busy || email.isEmpty || password.isEmpty || imapHost.isEmpty || smtpHost.isEmpty)
                 }
             }
-            .formStyle(.grouped)
+            .groupedFormIfAvailable()
             .frame(maxWidth: 520)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -94,6 +96,17 @@ struct AccountSetupView: View {
             password = ""
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+extension View {
+    /// Gruppert skjema på macOS 13+, vanlig skjema med luft rundt på eldre versjoner.
+    @ViewBuilder func groupedFormIfAvailable() -> some View {
+        if #available(macOS 13.0, *) {
+            self.formStyle(.grouped)
+        } else {
+            self.padding(24)
         }
     }
 }

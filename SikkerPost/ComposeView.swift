@@ -21,6 +21,7 @@ struct ComposeView: View {
 
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.red).padding(.horizontal)
             }
 

@@ -1,0 +1,51 @@
+name: Bygg
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer XcodeGen
+        run: brew install xcodegen
+      - name: Lag Xcode-prosjekt
+        run: xcodegen
+      - name: Bygg appen
+        run: |
+          xcodebuild -project SikkerPost.xcodeproj -scheme SikkerPost \
+            -configuration Release -derivedDataPath build \
+            -destination 'generic/platform=macOS' \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- build
+      - name: Sjekk appen
+        run: |
+          APP=build/Build/Products/Release/SikkerPost.app
+          lipo -info "$APP/Contents/MacOS/SikkerPost"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -d --entitlements - "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -i minimum
+      - name: Pakk appen
+        run: |
+          cd build/Build/Products/Release
+          ditto -c -k --keepParent SikkerPost.app SikkerPost.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SikkerPost-app
+          path: build/Build/Products/Release/SikkerPost.zip
+      - name: Publiser som nedlasting (Release)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete siste --yes --cleanup-tag || true
+          gh release create siste build/Build/Products/Release/SikkerPost.zip \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "SikkerPost – siste versjon" \
+            --notes "Last ned SikkerPost.zip, pakk ut og dra SikkerPost.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel»."
