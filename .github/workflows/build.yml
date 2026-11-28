@@ -40,6 +40,31 @@ jobs:
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGN_IDENTITY=- ${EXTRA:+"$EXTRA"} build
+      - name: Signer med fast SMail-sertifikat
+        env:
+          P12: ${{ secrets.SMAIL_SIGNING_P12 }}
+        run: |
+          # Samme sertifikat i hver versjon, så nøkkelringen kjenner igjen SMail etter oppdateringer
+          # og ikke spør om passordet hver gang. Uten hemmeligheten blir appen bare ad hoc-signert som før.
+          if [ -z "$P12" ]; then echo "::warning::SMAIL_SIGNING_P12 mangler, bruker ad hoc-signering"; exit 0; fi
+          KC="$RUNNER_TEMP/smail-signering.keychain-db"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/smail.p12"
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings "$KC"
+          security unlock-keychain -p ci "$KC"
+          security import "$RUNNER_TEMP/smail.p12" -k "$KC" -P smail-signering -T /usr/bin/codesign -A
+          rm -f "$RUNNER_TEMP/smail.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          ID=4F7976524E82DAC726180A56EB157D33C6C87570
+          APP=build/Build/Products/Release/SMail.app
+          HELPER="$APP/Contents/Helpers/SMailUpdater.app"
+          for B in "$HELPER" "$APP"; do
+            codesign --force --sign "$ID" --keychain "$KC" \
+              --preserve-metadata=identifier,entitlements,flags,runtime "$B"
+          done
+          codesign -d -r- "$APP"
+          codesign -d -r- "$APP" 2>&1 | grep -q "certificate leaf" || { echo "Ikke signert med fast sertifikat"; exit 1; }
       - name: Sjekk appen
         run: |
           APP=build/Build/Products/Release/SMail.app
