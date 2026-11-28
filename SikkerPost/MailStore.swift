@@ -27,6 +27,8 @@ final class MailStore: ObservableObject {
     }
     /// Alle valgte e-poster (⌘-klikk, ⇧-klikk, ⌘A).
     @Published var selection: Set<UInt32> = []
+    /// Treff fra AI-assistentens søk. Lista viser bare disse til filteret fjernes.
+    @Published var aiFilter: AIFilter?
     @Published var currentMessage: MessageBody?
     @Published var isLoading = false
     @Published var isLoadingMessage = false
@@ -53,7 +55,7 @@ final class MailStore: ObservableObject {
         didSet { UserDefaults.standard.set(openInWindow, forKey: "openInWindow.v2") }
     }
 
-    private var loadedFolders = false
+    var loadedFolders = false
     private var loadedKnownSenders = false
     private let fetchCount = 50
 
@@ -115,7 +117,12 @@ final class MailStore: ObservableObject {
                 loadedFolders = true
             }
             let folderPath = selectedFolder.path
-            let list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
+            let list: [MessageSummary]
+            if let filter = aiFilter, filter.folder == folderPath {
+                list = try await client.fetchSummaries(mailbox: folderPath, uids: Array(filter.uids.sorted().suffix(500)))
+            } else {
+                list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
+            }
             if selectedFolder.path == folderPath { messages = list }
             await updateUnreadCounts(using: client)
             // Fjern valg av e-poster som ikke lenger finnes.
@@ -136,6 +143,7 @@ final class MailStore: ObservableObject {
     func select(folder: MailFolder) async {
         guard folder != selectedFolder else { return }
         selectedFolder = folder
+        aiFilter = nil
         messages = []
         selectedUID = nil
         currentMessage = nil

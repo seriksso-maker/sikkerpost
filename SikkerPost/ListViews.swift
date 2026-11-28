@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import AppKit
 
 /// Høyreklikkmeny på en e-post (eller alle valgte).
 struct MessageContextMenu: View {
@@ -118,5 +119,146 @@ struct MultiSelectionView: View {
                 .frame(maxWidth: 360)
         }
         .padding()
+    }
+}
+
+/// AI-knapper over en åpen e-post: oppsummer, foreslå svar, oversett.
+struct EmailAIBar: View {
+    let message: MessageBody
+    let onReply: (String) -> Void
+
+    @State private var busy: AITextTask?
+    @State private var resultTask: AITextTask?
+    @State private var resultText = ""
+    @State private var errorText: String?
+    @State private var pending: AITextTask?
+    @State private var askConsent = false
+    @AppStorage("ai.claudeContentConsent.v1") private var claudeConsent = false
+
+    private var engine: AIEngine? { AIPlanner.resolve(AIPlanner.chosenEngine) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles").foregroundColor(Theme.accent).font(.system(size: 12))
+                ForEach(AITextTask.allCases) { task in
+                    Button { start(task) } label: {
+                        Label(task.title, systemImage: task.icon).font(.system(size: 12))
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(busy != nil)
+                    .padding(.horizontal, 4)
+                }
+                if busy != nil { ProgressView().controlSize(.small) }
+                Spacer()
+                Text(engineNote)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Theme.neutralText)
+            }
+            if let errorText {
+                Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.warnText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let task = resultTask {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(task.title).font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.neutralText)
+                    ScrollView {
+                        Text(resultText)
+                            .font(.system(size: 13))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 220)
+                    HStack {
+                        if task == .reply {
+                            Button("Bruk i svar") { onReply(resultText) }
+                        }
+                        Button("Kopier") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(resultText, forType: .string)
+                        }
+                        Spacer()
+                        Text("Laget av AI. Sjekk før du bruker det.")
+                            .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
+                        Button("Lukk") { resultTask = nil }
+                    }
+                    .font(.system(size: 12))
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accentSoft))
+            }
+        }
+        .alert("Sende e-posten til Claude?", isPresented: $askConsent) {
+            Button("Send til Claude") {
+                claudeConsent = true
+                if let t = pending { run(t) }
+            }
+            Button("Avbryt", role: .cancel) { pending = nil }
+        } message: {
+            Text("For å gjøre dette sendes avsender, emne og teksten i denne ene e-posten til Claude (Anthropic). Ingen andre e-poster sendes. Du blir ikke spurt igjen. Vil du at alt skal bli på Macen, velg Apple Intelligence i AI-assistenten.")
+        }
+    }
+
+    private var engineNote: String {
+        switch engine {
+        case .apple: return "På Macen"
+        case .claude: return "Sendes til Claude"
+        default: return ""
+        }
+    }
+
+    @MainActor private func start(_ task: AITextTask) {
+        guard let engine else {
+            errorText = "Velg en AI først: AI-assistent → Innstillinger."
+            return
+        }
+        if engine == .claude && !claudeConsent {
+            pending = task
+            askConsent = true
+            return
+        }
+        run(task)
+    }
+
+    @MainActor private func run(_ task: AITextTask) {
+        guard let engine else { return }
+        busy = task
+        errorText = nil
+        Task {
+            do {
+                resultText = try await AIPlanner.generate(task, for: message, engine: engine)
+                resultTask = task
+            } catch {
+                errorText = error.localizedDescription
+            }
+            busy = nil
+        }
+    }
+}
+
+/// Stripe over lista når den bare viser treff fra AI-assistenten.
+struct AIFilterBanner: View {
+    @EnvironmentObject var store: MailStore
+
+    var body: some View {
+        if let f = store.aiFilter, f.folder == store.selectedFolder.path {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").foregroundColor(Theme.accent)
+                Text("\(f.label) · \(f.uids.count) treff")
+                    .lineLimit(1)
+                Spacer()
+                Button("Vis alle") {
+                    store.aiFilter = nil
+                    Task { await store.refresh() }
+                }
+                .buttonStyle(.borderless)
+            }
+            .font(.system(size: 12))
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            .background(Theme.accentSoft)
+            Divider()
+        }
     }
 }

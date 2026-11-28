@@ -319,6 +319,7 @@ struct MessageListPane: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             Divider()
 
+            AIFilterBanner()
             let groups = DateGroup.group(store.visibleMessages)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -575,6 +576,13 @@ struct MessageDetailView: View {
             }
 
             header
+            EmailAIBar(message: message, onReply: { text in
+                compose {
+                    store.reply(to: message)
+                    store.draft.body = text + store.draft.body
+                }
+            })
+            .padding(.horizontal, 20).padding(.top, 10)
             if !message.attachments.isEmpty { attachments }
             Divider().padding(.top, 10)
             content

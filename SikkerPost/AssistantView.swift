@@ -9,6 +9,8 @@ struct AssistantView: View {
         case idle
         case thinking
         case preview(reply: String, actions: [PreparedAction])
+        case sorting
+        case cleanup
         case running
         case done(String)
         case failed(String)
@@ -20,6 +22,11 @@ struct AssistantView: View {
     @AppStorage("assistantEngine.v1") private var engineRaw = AIEngine.automatic.rawValue
     @State private var apiKey = ""
     @State private var keySaved = AIPlanner.hasClaudeKey
+    @State private var rules = SavedRule.load()
+    @State private var lastPlan: AIPlan?
+    @State private var lastRequest = ""
+    @State private var ruleSaved = false
+    @State private var cleanupGroups: [CleanupGroup] = []
 
     private var engine: AIEngine { AIEngine(rawValue: engineRaw) ?? .automatic }
     private var activeEngine: AIEngine? { _ = keySaved; return AIPlanner.resolve(engine) }
@@ -28,7 +35,9 @@ struct AssistantView: View {
         "Sett alle e-poster i Arkiv som ulest",
         "Merk alle e-poster i innboksen som lest",
         "Flytt alle e-poster fra nyhetsbrev@ i innboksen til Arkiv",
-        "Vis uleste e-poster fra Ola"
+        "Vis uleste e-poster fra Ola",
+        "Finn fakturaer fra de siste 90 dagene",
+        "Lag mappen Nyhetsbrev og flytt alle e-poster fra nyhetsbrev@ dit"
     ]
 
     var body: some View {
@@ -41,8 +50,8 @@ struct AssistantView: View {
             footer
         }
         .padding(20)
-        .frame(width: 560)
-        .frame(minHeight: 360)
+        .frame(width: 600)
+        .frame(minHeight: 420)
         .background(Theme.canvas)
     }
 
@@ -88,7 +97,7 @@ struct AssistantView: View {
 
     private var isBusy: Bool {
         switch phase {
-        case .thinking, .running: return true
+        case .thinking, .running, .sorting: return true
         default: return false
         }
     }
@@ -107,11 +116,49 @@ struct AssistantView: View {
                 Text("Du får alltid se hva som skal skje, og hvor mange e-poster det gjelder, før noe endres.")
                     .font(.system(size: 12)).foregroundColor(Theme.neutralText)
                     .padding(.top, 6)
+
+                Divider().padding(.vertical, 6)
+                HStack(alignment: .top, spacing: 10) {
+                    Button { startCleanup() } label: {
+                        Label("Rydd innboksen", systemImage: "wand.and.stars")
+                    }
+                    .disabled(activeEngine == nil)
+                    Text(activeEngine == .claude
+                         ? "AI-en sorterer de siste 150 e-postene i nyhetsbrev, reklame, varsler osv. og foreslår hva som kan ryddes. Avsender og emne sendes til Claude, ikke innholdet."
+                         : "AI-en sorterer de siste 40 e-postene i nyhetsbrev, reklame, varsler osv. og foreslår hva som kan ryddes. Alt skjer på Macen.")
+                        .font(.system(size: 12)).foregroundColor(Theme.neutralText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if !rules.isEmpty {
+                    Divider().padding(.vertical, 6)
+                    Text("Dine regler").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.neutralText)
+                    ForEach(rules) { rule in
+                        HStack {
+                            Image(systemName: "list.bullet.rectangle").foregroundColor(Theme.accent)
+                            Text(rule.name).font(.system(size: 13)).lineLimit(1)
+                            Spacer()
+                            Button("Kjør") { runRule(rule) }
+                            Button {
+                                rules.removeAll { $0.id == rule.id }
+                                SavedRule.save(rules)
+                            } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                            .help("Slett regelen")
+                        }
+                    }
+                    Text("En regel søker på nytt hver gang du kjører den, så den tar med nye e-poster.")
+                        .font(.system(size: 11)).foregroundColor(Theme.neutralText)
+                }
             }
         case .thinking:
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Tenker …") }
         case .running:
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Utfører …") }
+        case .sorting:
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Sorterer e-postene …") }
+        case .cleanup:
+            cleanupView
         case .preview(let reply, let actions):
             previewView(reply: reply, actions: actions)
         case .done(let text):
@@ -155,10 +202,15 @@ struct AssistantView: View {
             HStack {
                 Button("Avbryt") { phase = .idle }
                 Spacer()
+                if lastPlan != nil && !changes.isEmpty {
+                    Button(ruleSaved ? "Lagret som regel" : "Lagre som regel") { saveRule() }
+                        .disabled(ruleSaved)
+                        .help("Lagre dette så du kan kjøre det igjen senere med ett klikk")
+                }
                 if !actions.isEmpty {
                     Button(buttonTitle(count: count, hasChanges: !changes.isEmpty)) { run(actions) }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!changes.isEmpty && count == 0 && !actions.contains { !$0.isChange })
+                        .disabled(count == 0 && !actions.contains { !$0.isChange || $0.action.action == "create_folder" })
                 }
             }
         }
@@ -166,6 +218,7 @@ struct AssistantView: View {
 
     private func buttonTitle(count: Int, hasChanges: Bool) -> String {
         if !hasChanges { return "Vis" }
+        if count == 0 { return "Utfør" }
         return count == 1 ? "Utfør (1 e-post)" : "Utfør (\(count) e-poster)"
     }
 
@@ -176,7 +229,118 @@ struct AssistantView: View {
         case "flag", "unflag": return "star"
         case "move": return "folder"
         case "delete": return "trash"
+        case "create_folder": return "folder.badge.plus"
         default: return "eye"
+        }
+    }
+
+    private var cleanupView: some View {
+        let count = cleanupGroups.filter { $0.choice != .nothing }.reduce(0) { $0 + $1.messages.count }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Slik er de siste e-postene i innboksen sortert. Velg hva som skal skje med hver gruppe.")
+                .font(.system(size: 13))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach($cleanupGroups) { $group in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Label("\(group.category.title) (\(group.messages.count))", systemImage: group.category.icon)
+                                    .font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                                Picker("", selection: $group.choice) {
+                                    ForEach(availableChoices) { Text($0.title).tag($0) }
+                                }
+                                .labelsHidden()
+                                .frame(width: 190)
+                            }
+                            DisclosureGroup("Vis e-postene") {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach(group.messages.prefix(30)) { m in
+                                        Text("\(MIME.displayName(from: m.from)): \(m.subject)")
+                                            .font(.system(size: 11.5)).lineLimit(1)
+                                            .foregroundColor(Theme.neutralText)
+                                    }
+                                    if group.messages.count > 30 {
+                                        Text("… og \(group.messages.count - 30) til").font(.system(size: 11.5))
+                                            .foregroundColor(Theme.neutralText)
+                                    }
+                                }
+                            }
+                            .font(.system(size: 12))
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line))
+                    }
+                }
+            }
+            .frame(maxHeight: 300)
+            Text("AI-en kan ta feil. Se gjerne over gruppene før du trykker Utfør. Slettede e-poster havner i «Slettede elementer».")
+                .font(.system(size: 11)).foregroundColor(Theme.neutralText)
+            HStack {
+                Button("Avbryt") { phase = .idle }
+                Spacer()
+                Button(count == 1 ? "Utfør (1 e-post)" : "Utfør (\(count) e-poster)") { runCleanup() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(count == 0)
+            }
+        }
+    }
+
+    private var availableChoices: [CleanupChoice] {
+        CleanupChoice.allCases.filter {
+            switch $0 {
+            case .archive: return store.folder(.archive) != nil
+            case .junk: return store.folder(.junk) != nil
+            case .trash: return store.folder(.trash) != nil
+            default: return true
+            }
+        }
+    }
+
+    @MainActor private func startCleanup() {
+        guard let engine = activeEngine else { return }
+        phase = .sorting
+        Task {
+            do {
+                cleanupGroups = try await store.prepareCleanup(engine: engine)
+                phase = .cleanup
+            } catch {
+                phase = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    @MainActor private func runCleanup() {
+        let groups = cleanupGroups
+        phase = .running
+        Task {
+            do {
+                phase = .done(try await store.runCleanup(groups))
+            } catch {
+                phase = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    @MainActor private func saveRule() {
+        guard let plan = lastPlan else { return }
+        let name = lastRequest.isEmpty ? plan.reply : lastRequest
+        rules.append(SavedRule(name: name, plan: plan))
+        SavedRule.save(rules)
+        ruleSaved = true
+    }
+
+    @MainActor private func runRule(_ rule: SavedRule) {
+        lastPlan = nil
+        phase = .thinking
+        Task {
+            do {
+                let prepared = try await store.prepare(rule.plan)
+                phase = .preview(reply: rule.name, actions: prepared)
+            } catch {
+                phase = .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -217,7 +381,7 @@ struct AssistantView: View {
     private var footer: some View {
         HStack {
             Image(systemName: "lock.shield").foregroundColor(Theme.neutralText)
-            Text("AI-en ser aldri innholdet i e-postene dine.")
+            Text("Assistenten ser bare det du skriver og mappenavnene. «Rydd innboksen» bruker avsender og emne.")
                 .font(.system(size: 11)).foregroundColor(Theme.neutralText)
             Spacer()
             Button("Lukk") { dismiss() }
@@ -251,6 +415,9 @@ struct AssistantView: View {
             do {
                 let plan = try await AIPlanner.plan(for: text, folders: store.folders, engine: engine)
                 let prepared = try await store.prepare(plan)
+                lastPlan = plan
+                lastRequest = text
+                ruleSaved = false
                 phase = .preview(reply: plan.reply, actions: prepared)
             } catch {
                 phase = .failed(error.localizedDescription)

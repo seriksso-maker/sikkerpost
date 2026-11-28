@@ -68,9 +68,24 @@ actor IMAPClient {
         let exists = try await select(mailbox, readOnly: true)
         guard exists > 0 else { return [] }
         let start = max(1, exists - count + 1)
-        let responses = try await command(
-            "FETCH \(start):\(exists) (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS)])")
+        let responses = try await command("FETCH \(start):\(exists) \(Self.summaryItems)")
+        return Self.parseSummaries(responses)
+    }
 
+    /// Henter oversikten (avsender, emne, dato …) for bestemte e-poster, f.eks. treff fra et søk.
+    func fetchSummaries(mailbox: String, uids: [UInt32]) async throws -> [MessageSummary] {
+        guard !uids.isEmpty else { return [] }
+        _ = try await select(mailbox, readOnly: true)
+        var result: [MessageSummary] = []
+        for chunk in Self.chunks(uids) {
+            result += Self.parseSummaries(try await command("UID FETCH \(chunk) \(Self.summaryItems)"))
+        }
+        return result.sorted { $0.uid > $1.uid }
+    }
+
+    private static let summaryItems = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS)])"
+
+    private static func parseSummaries(_ responses: [IMAPResponse]) -> [MessageSummary] {
         var result: [MessageSummary] = []
         for r in responses where r.text.contains(" FETCH (") {
             guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
@@ -89,6 +104,11 @@ actor IMAPClient {
                                          to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? "")))
         }
         return result.sorted { $0.uid > $1.uid }
+    }
+
+    /// Lager en ny mappe. Navnet må allerede være kodet (MailFolder.encodeModifiedUTF7).
+    func createFolder(_ path: String) async throws {
+        try await command("CREATE \(quote(path))")
     }
 
     /// Henter hele meldingen. Meldingen markeres samtidig som lest.

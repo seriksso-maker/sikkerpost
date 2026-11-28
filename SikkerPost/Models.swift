@@ -131,6 +131,32 @@ struct MailFolder: Identifiable, Hashable {
         }
     }
 
+    /// Motsatt vei: «Kjøp» → «Kj&APg-p». Brukes når en ny mappe lages.
+    static func encodeModifiedUTF7(_ s: String) -> String {
+        var out = ""
+        var pending: [UInt16] = []
+        func flush() {
+            guard !pending.isEmpty else { return }
+            var data = Data()
+            for u in pending { data.append(UInt8(u >> 8)); data.append(UInt8(u & 0xFF)) }
+            let b64 = data.base64EncodedString()
+                .replacingOccurrences(of: "=", with: "")
+                .replacingOccurrences(of: "/", with: ",")
+            out += "&" + b64 + "-"
+            pending = []
+        }
+        for scalar in s.unicodeScalars {
+            if scalar.value >= 0x20 && scalar.value <= 0x7E {
+                flush()
+                out += scalar == "&" ? "&-" : String(scalar)
+            } else {
+                pending.append(contentsOf: Array(String(scalar).utf16))
+            }
+        }
+        flush()
+        return out
+    }
+
     /// IMAP-mappenavn med æ, ø, å er kodet som «modified UTF-7» (RFC 3501), f.eks. «Kj&APg-p» = «Kjøp».
     static func decodeModifiedUTF7(_ s: String) -> String {
         var out = ""
