@@ -7,19 +7,30 @@ struct MailboxView: View {
     @EnvironmentObject var store: MailStore
     @State private var confirmSignOut = false
     @State private var keyMonitor = ListKeyMonitor()
-    @AppStorage("contactPanel.v1") private var showContactPanel = true
+    @AppStorage(Panels.contact) private var showContactPanel = true
+    @AppStorage(Panels.folders) private var showFolders = true
+    @AppStorage(Panels.list) private var showList = true
+    @AppStorage(Panels.reader) private var showReader = true
 
     var body: some View {
+        // Lista eller lesefeltet må alltid vises, ellers blir vinduet tomt.
+        let reader = showReader || !showList
         HSplitView {
-            FolderPane(confirmSignOut: $confirmSignOut)
-                .frame(minWidth: 190, idealWidth: 230, maxWidth: 320)
+            if showFolders {
+                FolderPane(confirmSignOut: $confirmSignOut)
+                    .frame(minWidth: 190, idealWidth: 230, maxWidth: 320)
+            }
             VStack(spacing: 0) {
                 TopBar()
                 HSplitView {
-                    MessageListPane()
-                        .frame(minWidth: 260, idealWidth: 320, maxWidth: 480)
-                    ReadingPane()
-                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    if showList {
+                        MessageListPane()
+                            .frame(minWidth: 260, idealWidth: 320, maxWidth: reader ? 480 : .infinity)
+                    }
+                    if reader {
+                        ReadingPane()
+                            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     if showContactPanel, store.selection.count <= 1, let m = store.currentMessage {
                         ContactPanel(message: m)
                             .frame(minWidth: 210, idealWidth: 250, maxWidth: 320, maxHeight: .infinity)
@@ -85,7 +96,7 @@ private struct KeyboardShortcuts: View {
 struct TopBar: View {
     @EnvironmentObject var store: MailStore
     @FocusState private var searchFocused: Bool
-    @AppStorage("contactPanel.v1") private var showContactPanel = true
+    @AppStorage(Panels.contact) private var showContactPanel = true
 
     var body: some View {
         let targets = store.actionUIDs
@@ -145,9 +156,20 @@ struct TopBar: View {
             }
             .help("AI-assistent (⌘K)")
             ToolIcon(icon: showContactPanel ? "person.crop.circle.fill" : "person.crop.circle",
-                     help: showContactPanel ? "Skjul avsenderpanelet" : "Vis avsenderpanelet") {
+                     help: showContactPanel ? "Skjul avsenderpanelet (⌥⌘4)" : "Vis avsenderpanelet (⌥⌘4)") {
                 showContactPanel.toggle()
             }
+            Menu {
+                PanelToggles()
+            } label: {
+                Image(systemName: "rectangle.split.3x1")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.neutralText)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 32, height: 32)
+            .help("Velg hvilke paneler som vises")
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Theme.canvas)
@@ -1064,5 +1086,41 @@ struct RemoteImagesBanner: View {
         .padding(.horizontal, 10).padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accentSoft))
+    }
+}
+
+/// Hvilke paneler som vises. Lagres mellom oppstarter.
+enum Panels {
+    static let folders = "panel.folders.v1"
+    static let list = "panel.list.v1"
+    static let reader = "panel.reader.v1"
+    static let contact = "contactPanel.v1"
+}
+
+/// Av/på for panelene. Brukes både i «Vis»-menyen og i knappen i verktøylinja.
+struct PanelToggles: View {
+    @AppStorage(Panels.folders) private var showFolders = true
+    @AppStorage(Panels.list) private var showList = true
+    @AppStorage(Panels.reader) private var showReader = true
+    @AppStorage(Panels.contact) private var showContact = true
+    var withShortcuts = false
+
+    var body: some View {
+        toggle("Kontoer og mapper", $showFolders, "1")
+        toggle("E-postliste", $showList, "2")
+        toggle("Lesefelt", $showReader, "3")
+        toggle("Avsenderpanel", $showContact, "4")
+        Divider()
+        Button("Vis alle panelene") {
+            showFolders = true; showList = true; showReader = true; showContact = true
+        }
+    }
+
+    @ViewBuilder private func toggle(_ title: String, _ on: Binding<Bool>, _ key: Character) -> some View {
+        if withShortcuts {
+            Toggle(title, isOn: on).keyboardShortcut(KeyEquivalent(key), modifiers: [.command, .option])
+        } else {
+            Toggle(title, isOn: on)
+        }
     }
 }

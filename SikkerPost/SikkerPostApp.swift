@@ -10,7 +10,7 @@ struct SikkerPostApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(updater)
-                .frame(minWidth: 1000, minHeight: 600)
+                .frame(minWidth: 720, minHeight: 500)
         }
         .commands {
             CommandGroup(after: .appInfo) {
@@ -23,6 +23,10 @@ struct SikkerPostApp: App {
                     .disabled(store.account == nil)
                 Button("Legg til konto …") { store.showAddAccount = true }
                     .disabled(store.account == nil)
+            }
+            CommandGroup(before: .toolbar) {
+                PanelToggles(withShortcuts: true)
+                Divider()
             }
             CommandMenu("Post") {
                 Toggle("Åpne e-post i eget vindu", isOn: $store.openInWindow)
