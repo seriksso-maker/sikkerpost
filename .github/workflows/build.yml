@@ -17,14 +17,29 @@ jobs:
         run: brew install xcodegen
       - name: Lag Xcode-prosjekt
         run: xcodegen
+      - name: Velg nyeste Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i macosx
       - name: Bygg appen
         run: |
+          # Apple Intelligence (FoundationModels) finnes bare i macOS 26-SDK. Lenkes svakt så appen fortsatt starter på macOS 12.
+          EXTRA=""
+          if xcodebuild -showsdks | grep -q "macosx2[6-9]"; then
+            EXTRA="OTHER_LDFLAGS=-weak_framework FoundationModels"
+            echo "Bygger med Apple Intelligence-støtte"
+          else
+            echo "Bygger UTEN Apple Intelligence-støtte (for gammel Xcode)"
+          fi
           xcodebuild -project SikkerPost.xcodeproj -scheme SikkerPost \
             -configuration Release -derivedDataPath build \
             -destination 'generic/platform=macOS' \
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGN_IDENTITY=- build
+            CODE_SIGN_IDENTITY=- ${EXTRA:+"$EXTRA"} build
       - name: Sjekk appen
         run: |
           APP=build/Build/Products/Release/SMail.app
@@ -33,6 +48,12 @@ jobs:
           plutil -p "$APP/Contents/Info.plist" | grep -i "CFBundleVersion\|CFBundleIdentifier\|CFBundleName"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP"
+          # Må være svakt lenket, ellers starter ikke appen på macOS 12–15.
+          if otool -L "$APP/Contents/MacOS/SMail" | grep -q FoundationModels; then
+            otool -l "$APP/Contents/MacOS/SMail" | grep -A2 LC_LOAD_WEAK_DYLIB | grep -q FoundationModels \
+              || { echo "FoundationModels er ikke svakt lenket"; exit 1; }
+            echo "FoundationModels er svakt lenket (OK)"
+          fi
           plutil -p "$APP/Contents/Info.plist" | grep -i minimum
           ls -l "$APP/Contents/Resources/AppIcon.icns"
       - name: Pakk appen

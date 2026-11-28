@@ -28,6 +28,10 @@ struct SikkerPostApp: App {
                 Button("Hent ny post") { Task { await store.refresh() } }
                     .keyboardShortcut("r")
                     .disabled(store.account == nil)
+                Divider()
+                Button("AI-assistent …") { store.showAssistant = true }
+                    .keyboardShortcut("k")
+                    .disabled(store.account == nil)
             }
         }
     }

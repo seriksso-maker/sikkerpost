@@ -169,6 +169,111 @@ actor IMAPClient {
         }
     }
 
+    // MARK: - Handlinger på mange e-poster (brukes av AI-assistenten)
+
+    /// Ett søkekriterium, f.eks. `UNSEEN` eller `FROM "ola"`. Verdien sendes alltid som literal,
+    /// så æøå og spesialtegn virker og ingenting kan tolkes som en IMAP-kommando.
+    struct SearchTerm {
+        let key: String
+        var value: String? = nil
+    }
+
+    /// Finner UID-ene til e-postene i mappen som passer med alle kriteriene.
+    func searchUIDs(_ mailbox: String, terms: [SearchTerm]) async throws -> [UInt32] {
+        _ = try await select(mailbox, readOnly: true)
+        let responses = try await searchCommand(terms.isEmpty ? [SearchTerm(key: "ALL")] : terms)
+        var uids: [UInt32] = []
+        for r in responses where r.text.uppercased().hasPrefix("* SEARCH") {
+            for part in r.text.dropFirst(8).split(separator: " ") {
+                if let n = UInt32(part) { uids.append(n) }
+            }
+        }
+        return uids
+    }
+
+    /// Legger til eller fjerner et flagg (f.eks. `\\Seen`) på mange e-poster.
+    func setFlag(_ flag: String, on: Bool, uids: [UInt32], in mailbox: String) async throws {
+        guard !uids.isEmpty else { return }
+        _ = try await select(mailbox, readOnly: false)
+        for chunk in Self.chunks(uids) {
+            try await command("UID STORE \(chunk) \(on ? "+" : "-")FLAGS.SILENT (\(flag))")
+        }
+    }
+
+    /// Flytter mange e-poster til en annen mappe.
+    func move(uids: [UInt32], from source: String, to folder: String) async throws {
+        guard !uids.isEmpty else { return }
+        _ = try await select(source, readOnly: false)
+        for chunk in Self.chunks(uids) {
+            do {
+                try await command("UID MOVE \(chunk) \(quote(folder))")
+            } catch {
+                try await command("UID COPY \(chunk) \(quote(folder))")
+                try await command("UID STORE \(chunk) +FLAGS.SILENT (\\Deleted)")
+                _ = try? await command("UID EXPUNGE \(chunk)")
+            }
+        }
+    }
+
+    /// Sletter mange e-poster for godt (brukes bare i mappen «Slettede elementer»).
+    func expunge(uids: [UInt32], in mailbox: String) async throws {
+        guard !uids.isEmpty else { return }
+        _ = try await select(mailbox, readOnly: false)
+        for chunk in Self.chunks(uids) {
+            try await command("UID STORE \(chunk) +FLAGS.SILENT (\\Deleted)")
+            _ = try? await command("UID EXPUNGE \(chunk)")
+        }
+    }
+
+    private static func chunks(_ uids: [UInt32]) -> [String] {
+        stride(from: 0, to: uids.count, by: 300).map { start in
+            uids[start..<min(start + 300, uids.count)].map(String.init).joined(separator: ",")
+        }
+    }
+
+    /// `UID SEARCH CHARSET UTF-8 ...` der søkeordene sendes som literals ({n} + bytes).
+    private func searchCommand(_ terms: [SearchTerm]) async throws -> [IMAPResponse] {
+        let allowedKeys: Set<String> = ["ALL", "SEEN", "UNSEEN", "FLAGGED", "UNFLAGGED", "FROM", "TO",
+                                         "SUBJECT", "TEXT", "BEFORE", "SINCE"]
+        tagCounter += 1
+        let tag = String(format: "A%04d", tagCounter)
+        var pending = "\(tag) UID SEARCH CHARSET UTF-8"
+        for term in terms {
+            guard allowedKeys.contains(term.key) else { throw MailError.invalidInput("Ukjent søk.") }
+            pending += " \(term.key)"
+            guard let value = term.value else { continue }
+            if term.key == "BEFORE" || term.key == "SINCE" {
+                guard value.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else {
+                    throw MailError.invalidInput("Ugyldig dato.")
+                }
+                pending += " \(value)"
+                continue
+            }
+            let bytes = Data(value.utf8)
+            try await conn.write(pending + " {\(bytes.count)}\r\n")
+            pending = ""
+            // Vent på «+ klar» fra serveren før søkeordet sendes.
+            while true {
+                let line = try await conn.readLine()
+                if line.hasPrefix("+") { break }
+                if line.hasPrefix(tag + " ") { throw MailError.server(String(line.dropFirst(tag.count + 1))) }
+            }
+            try await conn.write(bytes)
+        }
+        try await conn.write(pending + "\r\n")
+
+        var responses: [IMAPResponse] = []
+        while true {
+            let response = try await readResponse()
+            if response.text.hasPrefix(tag + " ") {
+                let status = response.text.dropFirst(tag.count + 1)
+                if status.uppercased().hasPrefix("OK") { return responses }
+                throw MailError.server(String(status))
+            }
+            responses.append(response)
+        }
+    }
+
     /// Henter mappenavnet fra en LIST-linje: `* LIST (\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"`.
     static func mailboxName(fromListLine text: String, literals: [Data]) -> String? {
         if let literal = literals.last { return String(decoding: literal, as: UTF8.self) }

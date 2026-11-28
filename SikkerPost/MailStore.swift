@@ -21,6 +21,7 @@ final class MailStore: ObservableObject {
     @Published var isLoadingMessage = false
     @Published var errorMessage: String?
     @Published var showCompose = false
+    @Published var showAssistant = false
     @Published var draft = OutgoingDraft()
     @Published var searchText = ""
     @Published var unreadOnly = false
@@ -81,12 +82,12 @@ final class MailStore: ObservableObject {
         loadedKnownSenders = false
     }
 
-    private func password() throws -> String {
+    func password() throws -> String {
         guard let a = account else { throw MailError.invalidInput("Ingen konto.") }
         return try Keychain.password(for: a.email)
     }
 
-    private func folder(_ kind: MailFolder.Kind) -> MailFolder? {
+    func folder(_ kind: MailFolder.Kind) -> MailFolder? {
         folders.first { $0.kind == kind }
     }
 

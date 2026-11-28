@@ -32,6 +32,7 @@ struct MailboxView: View {
         }
         .task { if store.messages.isEmpty { await store.refresh() } }
         .sheet(isPresented: $store.showCompose) { ComposeView() }
+        .sheet(isPresented: $store.showAssistant) { AssistantView() }
         .alert("Noe gikk galt", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } })
@@ -111,6 +112,10 @@ struct RibbonBar: View {
             RibbonDivider()
             RibbonButton(title: "Hent post", icon: "arrow.clockwise", disabled: store.isLoading) {
                 Task { await store.refresh() }
+            }
+            RibbonDivider()
+            RibbonButton(title: "AI-assistent", icon: "sparkles", disabled: false) {
+                store.showAssistant = true
             }
             Spacer()
             if updater.availableBuild != nil {
