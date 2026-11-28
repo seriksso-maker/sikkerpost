@@ -16,7 +16,7 @@ struct MailboxView: View {
                 TopBar()
                 HSplitView {
                     MessageListPane()
-                        .frame(minWidth: 320, idealWidth: 420, maxWidth: 600)
+                        .frame(minWidth: 280, idealWidth: 340, maxWidth: 520)
                     ReadingPane()
                         .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -400,6 +400,7 @@ struct MessageListPane: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 12)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: store.selectedUID) { uid in
                     if let uid { proxy.scrollTo(uid) }
@@ -473,7 +474,8 @@ struct MessageRow: View {
                     Text(person)
                         .font(.system(size: 14.5, weight: message.seen ? .semibold : .bold))
                         .lineLimit(1)
-                    Spacer()
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
                     if message.flagged {
                         Image(systemName: "star.fill")
                             .font(.system(size: 11))
@@ -484,6 +486,7 @@ struct MessageRow: View {
                         Text(Self.format(d))
                             .font(.system(size: 12))
                             .foregroundColor(message.seen ? Theme.neutralText : Theme.accent)
+                            .fixedSize()
                     }
                 }
                 HStack(spacing: 4) {
@@ -495,17 +498,23 @@ struct MessageRow: View {
                     }
                     Text(message.subject)
                         .font(.system(size: 13.5, weight: message.seen ? .regular : .bold))
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !message.preview.isEmpty {
                     Text(message.preview)
                         .font(.system(size: 13))
                         .foregroundColor(Theme.neutralText)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
