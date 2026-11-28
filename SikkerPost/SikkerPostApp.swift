@@ -26,6 +26,10 @@ struct SikkerPostApp: App {
             }
             CommandMenu("Post") {
                 Toggle("Åpne e-post i eget vindu", isOn: $store.openInWindow)
+                Toggle("Last ned bilder automatisk i all e-post", isOn: Binding(
+                    get: { store.imagesAlwaysAll },
+                    set: { store.setImagesAlways($0) }))
+                Button("Ikke last ned bilder automatisk fra noen") { store.resetImageChoices() }
                 Divider()
                 Button("Hent ny post") { Task { await store.refresh() } }
                     .keyboardShortcut("r")

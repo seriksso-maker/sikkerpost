@@ -948,7 +948,12 @@ struct MessageDetailView: View {
             : (imagesAllowed ? "Bilder lastet ned" : "\(blocked) eksterne bilder blokkert")
         return HStack(spacing: 16) {
             CheckLine(text: "Hentet kryptert", color: Theme.good)
-            CheckLine(text: imagesText, color: imagesAllowed && blocked > 0 ? Theme.muted : Theme.good)
+            if blocked > 0 && !plainTextOnly {
+                ImagesChoiceMenu(message: message, title: imagesText, allowed: imagesAllowed,
+                                 suspicious: assessment.level == .suspicious)
+            } else {
+                CheckLine(text: imagesText, color: Theme.good)
+            }
             CheckLine(text: assessment.authText,
                       color: assessment.auth == .pass ? Theme.good : (assessment.auth == .fail ? Theme.warn : Theme.muted))
             Spacer()

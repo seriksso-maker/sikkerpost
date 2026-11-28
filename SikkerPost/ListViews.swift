@@ -263,3 +263,50 @@ struct AIFilterBanner: View {
         }
     }
 }
+
+/// Valget om bilder fra internett, nederst i e-postkortet. Alltid synlig når e-posten har slike bilder.
+struct ImagesChoiceMenu: View {
+    @EnvironmentObject var store: MailStore
+    let message: MessageBody
+    let title: String
+    let allowed: Bool
+    let suspicious: Bool
+
+    private var address: String { MIME.address(from: message.from).lowercased() }
+    private var domain: String { Safety.domain(of: address) }
+
+    var body: some View {
+        Menu {
+            if allowed {
+                if store.imagesAlwaysAll {
+                    Button("Ikke last ned bilder automatisk lenger") { store.setImagesAlways(false) }
+                } else {
+                    Button("Ikke last ned bilder fra denne avsenderen") { store.blockImages(for: message) }
+                }
+            } else {
+                Button("Last ned bilder i denne e-posten") { store.allowImagesOnce(message) }
+                if !suspicious {
+                    if !address.isEmpty {
+                        Button("Alltid fra \(address)") { store.allowImages(fromSenderOf: message) }
+                    }
+                    if !domain.isEmpty {
+                        Button("Alltid fra @\(domain)") { store.allowImages(fromDomainOf: message) }
+                    }
+                    Button("Last ned bilder i all e-post") { store.setImagesAlways(true) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: allowed ? "photo.fill" : "photo")
+                Text(title)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .font(.system(size: 12))
+            .foregroundColor(allowed ? Theme.neutralText : Theme.good)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Velg om bilder fra internett skal lastes ned. Når de lastes ned, kan avsenderen se at du har åpnet e-posten.")
+    }
+}

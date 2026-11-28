@@ -396,6 +396,23 @@ final class MailStore: ObservableObject {
         UserDefaults.standard.set(Array(imagesDomains).sorted(), forKey: "images.domains.v1")
     }
 
+    /// Slår av «last ned bilder i all e-post» (valg for enkeltavsendere beholdes).
+    func setImagesAlways(_ on: Bool) {
+        if on { allowImagesEverywhere(); return }
+        imagesAlwaysAll = false
+        UserDefaults.standard.set(false, forKey: "images.all.v1")
+    }
+
+    /// Fjerner «Last ned» for denne ene e-posten, og eventuelle «alltid»-valg for avsenderen.
+    func blockImages(for m: MessageBody) {
+        let address = MIME.address(from: m.from).lowercased()
+        imagesThisSession.remove(m.messageID.isEmpty ? "\(selectedFolder.path)#\(selectedUID ?? 0)" : m.messageID)
+        imagesSenders.remove(address)
+        imagesDomains.remove(Safety.domain(of: address))
+        UserDefaults.standard.set(Array(imagesSenders).sorted(), forKey: "images.senders.v1")
+        UserDefaults.standard.set(Array(imagesDomains).sorted(), forKey: "images.domains.v1")
+    }
+
     /// Tilbake til standard: ingen bilder lastes ned automatisk.
     func resetImageChoices() {
         imagesAlwaysAll = false
