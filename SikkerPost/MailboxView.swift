@@ -12,10 +12,15 @@ struct MailboxView: View {
             HSplitView {
                 FolderPane()
                     .frame(minWidth: 170, idealWidth: 210, maxWidth: 300)
-                MessageListPane()
-                    .frame(minWidth: 300, idealWidth: 380, maxWidth: 560)
-                ReadingPane()
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                if store.openInWindow {
+                    MessageListPane()
+                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    MessageListPane()
+                        .frame(minWidth: 300, idealWidth: 380, maxWidth: 560)
+                    ReadingPane()
+                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .background(Theme.canvas)
@@ -28,7 +33,7 @@ struct MailboxView: View {
         }
         .background(KeyboardShortcuts())
         .onChange(of: store.selectedUID) { uid in
-            if let uid { Task { await store.open(uid: uid) } }
+            if let uid, !store.openInWindow { Task { await store.open(uid: uid) } }
         }
         .task { if store.messages.isEmpty { await store.refresh() } }
         .sheet(isPresented: $store.showCompose) { ComposeView() }
@@ -85,16 +90,16 @@ struct RibbonBar: View {
             .padding(.trailing, 8)
 
             RibbonDivider()
-            RibbonButton(title: "Slett", icon: "trash", disabled: store.currentMessage == nil) {
+            RibbonButton(title: "Slett", icon: "trash", disabled: store.selectedUID == nil) {
                 Task { await store.deleteCurrent() }
             }
             if store.canArchive {
-                RibbonButton(title: "Arkiver", icon: "archivebox", disabled: store.currentMessage == nil) {
+                RibbonButton(title: "Arkiver", icon: "archivebox", disabled: store.selectedUID == nil) {
                     Task { await store.archiveCurrent() }
                 }
             }
             if store.canMoveToJunk {
-                RibbonButton(title: "Søppelpost", icon: "xmark.bin", disabled: store.currentMessage == nil) {
+                RibbonButton(title: "Søppelpost", icon: "xmark.bin", disabled: store.selectedUID == nil) {
                     Task { await store.moveCurrentToJunk() }
                 }
             }
@@ -307,7 +312,18 @@ struct MessageListPane: View {
                                            showRecipient: store.showsRecipients,
                                            selected: store.selectedUID == msg.uid)
                                     .id(msg.uid)
-                                    .onTapGesture { store.selectedUID = msg.uid }
+                                    .onTapGesture(count: 2) {
+                                        store.selectedUID = msg.uid
+                                        MessageWindows.open(uid: msg.uid, subject: msg.subject,
+                                                            folder: store.selectedFolder, store: store)
+                                    }
+                                    .onTapGesture {
+                                        store.selectedUID = msg.uid
+                                        if store.openInWindow {
+                                            MessageWindows.open(uid: msg.uid, subject: msg.subject,
+                                                                folder: store.selectedFolder, store: store)
+                                        }
+                                    }
                             }
                         }
                     }
@@ -456,16 +472,45 @@ struct MessageDetailView: View {
     @EnvironmentObject var store: MailStore
     let message: MessageBody
     let assessment: SafetyAssessment
+    /// Satt når e-posten vises i eget vindu.
+    var windowUID: UInt32?
+    var windowFolder: MailFolder?
+    var closeWindow: (() -> Void)?
     @State private var plainTextOnly: Bool
 
-    init(message: MessageBody, assessment: SafetyAssessment) {
+    init(message: MessageBody, assessment: SafetyAssessment,
+         windowUID: UInt32? = nil, windowFolder: MailFolder? = nil, closeWindow: (() -> Void)? = nil) {
         self.message = message
         self.assessment = assessment
+        self.windowUID = windowUID
+        self.windowFolder = windowFolder
+        self.closeWindow = closeWindow
         // Mistenkelig e-post vises som ren tekst først, så ingenting kan lure deg visuelt.
         _plainTextOnly = State(initialValue: assessment.level == .suspicious)
     }
 
     private var imagesAllowed: Bool { store.imagesAllowed(for: message) }
+
+    private var inWindow: Bool { windowUID != nil }
+
+    /// Svar/videresend åpner skrivevinduet over hovedvinduet.
+    private func compose(_ action: () -> Void) {
+        action()
+        if inWindow { MessageWindows.focusMain() }
+    }
+
+    private func move(to kind: MailFolder.Kind) {
+        if let uid = windowUID, let folder = windowFolder {
+            Task {
+                if await store.move(uid: uid, from: folder, to: kind) { closeWindow?() }
+                else if store.errorMessage != nil { MessageWindows.focusMain() }
+            }
+        } else if kind == .junk {
+            Task { await store.moveCurrentToJunk() }
+        } else if kind == .trash {
+            Task { await store.deleteCurrent() }
+        }
+    }
 
     private var showImagesBanner: Bool {
         !plainTextOnly && message.html != nil && !imagesAllowed
@@ -481,7 +526,7 @@ struct MessageDetailView: View {
 
             if assessment.level == .suspicious {
                 WarningBanner(assessment: assessment,
-                              onJunk: { Task { await store.moveCurrentToJunk() } },
+                              onJunk: { move(to: .junk) },
                               onTrust: { store.trustSender(of: message) })
                     .padding(.horizontal, 20).padding(.bottom, 10)
             }
@@ -531,9 +576,12 @@ struct MessageDetailView: View {
             }
             Spacer()
             HStack(spacing: 2) {
-                IconButton(icon: "arrowshape.turn.up.left", help: "Svar") { store.reply() }
-                IconButton(icon: "arrowshape.turn.up.left.2", help: "Svar alle") { store.replyAll() }
-                IconButton(icon: "arrowshape.turn.up.right", help: "Videresend") { store.forward() }
+                IconButton(icon: "arrowshape.turn.up.left", help: "Svar") { compose { store.reply(to: message) } }
+                IconButton(icon: "arrowshape.turn.up.left.2", help: "Svar alle") { compose { store.replyAll(to: message) } }
+                IconButton(icon: "arrowshape.turn.up.right", help: "Videresend") { compose { store.forward(message) } }
+                if inWindow {
+                    IconButton(icon: "trash", help: "Slett") { move(to: .trash) }
+                }
             }
         }
         .padding(.horizontal, 20)

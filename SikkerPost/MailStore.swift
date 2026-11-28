@@ -30,6 +30,11 @@ final class MailStore: ObservableObject {
     /// «Last ned bilder» for én e-post gjelder bare til appen lukkes.
     @Published var imagesThisSession: Set<String> = []
 
+    /// Åpne e-post i eget vindu når den klikkes (i stedet for i lesefeltet).
+    @Published var openInWindow: Bool = (UserDefaults.standard.object(forKey: "openInWindow.v1") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(openInWindow, forKey: "openInWindow.v1") }
+    }
+
     private var loadedFolders = false
     private var loadedKnownSenders = false
     private let fetchCount = 50
@@ -135,6 +140,19 @@ final class MailStore: ObservableObject {
         }
     }
 
+    /// Henter en hel e-post (til eget vindu). Markeres som lest.
+    func fetchBody(uid: UInt32, folder: MailFolder) async throws -> MessageBody {
+        guard let account else { throw MailError.invalidInput("Ingen konto.") }
+        let client = try await IMAPClient.connect(account: account, password: try password())
+        let body = try await client.fetchMessage(uid: uid, mailbox: folder.path)
+        await client.logout()
+        if folder == selectedFolder, let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
+            messages[i].seen = true
+            if folder.kind == .inbox { inboxUnread = max(0, inboxUnread - 1) }
+        }
+        return body
+    }
+
     /// Velger neste (+1) eller forrige (-1) e-post i lista.
     func selectAdjacent(_ step: Int) {
         let list = visibleMessages
@@ -186,16 +204,27 @@ final class MailStore: ObservableObject {
     }
 
     private func moveCurrent(to kind: MailFolder.Kind, missing: String) async {
-        guard let account, let uid = selectedUID else { return }
+        guard let uid = selectedUID else { return }
+        _ = await move(uid: uid, from: selectedFolder, to: kind, missing: missing)
+    }
+
+    /// Flytter en e-post (f.eks. fra et eget vindu). Returnerer true hvis det gikk.
+    @discardableResult
+    func move(uid: UInt32, from source: MailFolder, to kind: MailFolder.Kind, missing: String? = nil) async -> Bool {
+        guard let account else { return false }
         guard let target = folder(kind) else {
-            errorMessage = missing
-            return
+            errorMessage = missing ?? "Fant ikke mappen på serveren."
+            return false
         }
-        let source = selectedFolder.path
+        if source.kind == .trash && kind == .trash {
+            errorMessage = "E-posten ligger allerede i «Slettede elementer». Den slettes for godt av Gmail etter 30 dager."
+            return false
+        }
         do {
             let client = try await IMAPClient.connect(account: account, password: try password())
-            try await client.move(uid: uid, from: source, to: target.path)
+            try await client.move(uid: uid, from: source.path, to: target.path)
             await client.logout()
+            guard source == selectedFolder else { return true }
             let list = visibleMessages
             var nextUID: UInt32? = nil
             if let i = list.firstIndex(where: { $0.uid == uid }) {
@@ -207,9 +236,11 @@ final class MailStore: ObservableObject {
             }
             messages.removeAll { $0.uid == uid }
             currentMessage = nil
-            selectedUID = nextUID
+            selectedUID = openInWindow ? nil : nextUID
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -285,11 +316,11 @@ final class MailStore: ObservableObject {
         showCompose = true
     }
 
-    func reply() { startReply(all: false) }
-    func replyAll() { startReply(all: true) }
+    func reply(to message: MessageBody? = nil) { startReply(message ?? currentMessage, all: false) }
+    func replyAll(to message: MessageBody? = nil) { startReply(message ?? currentMessage, all: true) }
 
-    private func startReply(all: Bool) {
-        guard let m = currentMessage else { return }
+    private func startReply(_ message: MessageBody?, all: Bool) {
+        guard let m = message else { return }
         var d = OutgoingDraft()
         let replyAddress = MIME.address(from: m.replyTo.isEmpty ? m.from : m.replyTo)
         d.to = replyAddress
@@ -307,8 +338,8 @@ final class MailStore: ObservableObject {
         showCompose = true
     }
 
-    func forward() {
-        guard let m = currentMessage else { return }
+    func forward(_ message: MessageBody? = nil) {
+        guard let m = message ?? currentMessage else { return }
         var d = OutgoingDraft()
         d.subject = Self.prefixed(m.subject, with: "VS:", alternatives: ["vs:", "fw:", "fwd:"])
         var header = "\n\n---------- Videresendt e-post ----------\nFra: \(m.from)\n"

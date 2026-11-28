@@ -23,6 +23,8 @@ struct SikkerPostApp: App {
                     .disabled(store.account == nil)
             }
             CommandMenu("Post") {
+                Toggle("Åpne e-post i eget vindu", isOn: $store.openInWindow)
+                Divider()
                 Button("Hent ny post") { Task { await store.refresh() } }
                     .keyboardShortcut("r")
                     .disabled(store.account == nil)
