@@ -35,6 +35,14 @@ struct ComposeView: View {
             .background(Theme.ribbon)
             Divider()
 
+            if store.accounts.count > 1 {
+                FieldRow(label: "Fra") {
+                    Text(store.account?.email ?? "")
+                        .foregroundColor(Theme.neutralText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help("Sendes fra kontoen som vises nå. Bytt konto øverst i sidepanelet.")
+                }
+            }
             FieldRow(label: "Til") {
                 TextField("", text: $store.draft.to, prompt: Text("navn@eksempel.no, …"))
             }

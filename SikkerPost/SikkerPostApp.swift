@@ -21,6 +21,8 @@ struct SikkerPostApp: App {
                 Button("Ny e-post") { store.showCompose = true }
                     .keyboardShortcut("n")
                     .disabled(store.account == nil)
+                Button("Legg til konto …") { store.showAddAccount = true }
+                    .disabled(store.account == nil)
             }
             CommandMenu("Post") {
                 Toggle("Åpne e-post i eget vindu", isOn: $store.openInWindow)

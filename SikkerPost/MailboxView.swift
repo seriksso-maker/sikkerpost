@@ -33,6 +33,10 @@ struct MailboxView: View {
         .onDisappear { keyMonitor.stop() }
         .sheet(isPresented: $store.showCompose) { ComposeView() }
         .sheet(isPresented: $store.showAssistant) { AssistantView() }
+        .sheet(isPresented: $store.showAddAccount) {
+            AccountSetupView(inSheet: true)
+                .frame(width: 560, height: 620)
+        }
         .alert("Noe gikk galt", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } })
@@ -41,10 +45,12 @@ struct MailboxView: View {
         } message: {
             Text(store.errorMessage ?? "")
         }
-        .confirmationDialog("Logge ut?", isPresented: $confirmSignOut) {
-            Button("Logg ut", role: .destructive) { store.signOut() }
+        .confirmationDialog("Fjerne \(store.account?.email ?? "kontoen") fra SMail?", isPresented: $confirmSignOut) {
+            Button("Fjern kontoen", role: .destructive) { store.signOut() }
         } message: {
-            Text("Passordet slettes fra nøkkelringen. E-posten din på serveren berøres ikke.")
+            Text(store.accounts.count > 1
+                 ? "Passordet slettes fra nøkkelringen. E-posten på serveren og de andre kontoene dine berøres ikke."
+                 : "Passordet slettes fra nøkkelringen. E-posten din på serveren berøres ikke.")
         }
     }
 }
@@ -265,12 +271,27 @@ struct FolderPane: View {
 
     private var accountMenu: some View {
         Menu {
-            Text(store.account?.email ?? "")
+            Section("Kontoer") {
+                ForEach(store.accounts, id: \.email) { a in
+                    Button {
+                        Task { await store.switchAccount(to: a) }
+                    } label: {
+                        if a.email == store.account?.email {
+                            Label(a.email, systemImage: "checkmark")
+                        } else if let n = store.otherInboxUnread[a.email], n > 0 {
+                            Text("\(a.email)  (\(n) uleste)")
+                        } else {
+                            Text(a.email)
+                        }
+                    }
+                }
+            }
+            Button("Legg til konto …") { store.showAddAccount = true }
             Divider()
             Button("Ikke last ned bilder automatisk lenger") { store.resetImageChoices() }
                 .disabled(!store.imagesAlwaysAll && store.imagesSenders.isEmpty && store.imagesDomains.isEmpty)
             Divider()
-            Button("Logg ut og slett passord", role: .destructive) { confirmSignOut = true }
+            Button("Fjern \(store.account?.email ?? "kontoen") …", role: .destructive) { confirmSignOut = true }
         } label: {
             HStack(spacing: 9) {
                 SenderAvatar(name: store.account?.displayName.isEmpty == false
@@ -280,6 +301,10 @@ struct FolderPane: View {
                     .font(.system(size: 13.5))
                     .foregroundColor(Theme.neutralText)
                     .lineLimit(1)
+                if store.otherInboxUnread.values.contains(where: { $0 > 0 }) {
+                    Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                        .help("Uleste e-poster i en annen konto")
+                }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(Theme.neutralText)
@@ -288,7 +313,7 @@ struct FolderPane: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Konto")
+        .help("Bytt konto eller legg til en ny")
     }
 }
 

@@ -41,6 +41,12 @@ enum MessageWindows {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Lukker alle e-postvinduer (når brukeren bytter eller fjerner konto).
+    static func closeAll() {
+        for c in controllers.values { c.window?.close() }
+        controllers = [:]
+    }
+
     /// Henter hovedvinduet fram (der skrivevinduet vises).
     static func focusMain() {
         let messageWindows = Set(controllers.values.compactMap { $0.window.map(ObjectIdentifier.init) })

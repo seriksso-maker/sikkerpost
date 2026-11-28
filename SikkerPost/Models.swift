@@ -10,21 +10,36 @@ struct Account: Codable, Equatable {
     var smtpHost: String
     var smtpPort: Int = 465          // 465 = implisitt TLS, 587 = STARTTLS (påkrevd)
 
+    /// Den gamle nøkkelen fra da appen bare hadde én konto. Leses én gang og flyttes over.
     static let defaultsKey = "account.v1"
+    static let listKey = "accounts.v1"
+    static let activeKey = "activeAccount.v1"
 
-    static func load() -> Account? {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
-        return try? JSONDecoder().decode(Account.self, from: data)
+    /// Navnet som vises i kontovelgeren.
+    var label: String { displayName.isEmpty ? email : displayName }
+
+    static func loadAll() -> [Account] {
+        if let data = UserDefaults.standard.data(forKey: listKey),
+           let list = try? JSONDecoder().decode([Account].self, from: data) {
+            return list
+        }
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let old = try? JSONDecoder().decode(Account.self, from: data) else { return [] }
+        saveAll([old])
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+        return [old]
     }
 
-    func save() {
-        if let data = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(data, forKey: Account.defaultsKey)
+    static func saveAll(_ list: [Account]) {
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: listKey)
         }
     }
 
-    static func remove() {
-        UserDefaults.standard.removeObject(forKey: defaultsKey)
+    /// Kontoen som var åpen sist, ellers den første.
+    static func initialActive(in list: [Account]) -> Account? {
+        let email = UserDefaults.standard.string(forKey: activeKey)
+        return list.first { $0.email == email } ?? list.first
     }
 }
 
@@ -51,7 +66,7 @@ struct Provider: Identifiable, Hashable {
         Provider(id: "fastmail", name: "Fastmail", imapHost: "imap.fastmail.com", imapPort: 993,
                  smtpHost: "smtp.fastmail.com", smtpPort: 465,
                  note: "Lag et app-passord under Settings → Privacy & Security."),
-        Provider(id: "custom", name: "Annen", imapHost: "", imapPort: 993,
+        Provider(id: "custom", name: "Annen (IMAP)", imapHost: "", imapPort: 993,
                  smtpHost: "", smtpPort: 465,
                  note: "Fyll inn serverne fra e-postleverandøren din. Kun krypterte porter er tillatt.")
     ]

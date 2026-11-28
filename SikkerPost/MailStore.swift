@@ -5,12 +5,20 @@ import AppKit
 /// Appens tilstand. E-post holdes kun i minnet – ingenting lagres på disken.
 @MainActor
 final class MailStore: ObservableObject {
-    @Published var account: Account? = Account.load()
+    /// Alle kontoene som er lagt inn.
+    @Published var accounts: [Account]
+    /// Kontoen som vises nå.
+    @Published var account: Account?
+    /// Uleste i innboksen til de andre kontoene (nøkkel: e-postadresse).
+    @Published var otherInboxUnread: [String: Int] = [:] {
+        didSet { updateDockBadge() }
+    }
+    @Published var showAddAccount = false
     @Published var folders: [MailFolder] = [.inbox]
     @Published var selectedFolder: MailFolder = .inbox
     /// Antall uleste i innboksen. Vises også som tall på app-ikonet i Docken.
     @Published var inboxUnread = 0 {
-        didSet { NSApp.dockTile.badgeLabel = inboxUnread > 0 ? "\(inboxUnread)" : nil }
+        didSet { updateDockBadge() }
     }
     /// Antall uleste per mappe (nøkkel: mappens sti på serveren).
     @Published var unreadCounts: [String: Int] = [:]
@@ -67,32 +75,99 @@ final class MailStore: ObservableObject {
         var inReplyTo: String?
     }
 
+    init() {
+        let list = Account.loadAll()
+        accounts = list
+        account = Account.initialActive(in: list)
+    }
+
+    /// Tallet på app-ikonet: uleste i innboksen til alle kontoene.
+    private func updateDockBadge() {
+        let total = inboxUnread + otherInboxUnread.values.reduce(0, +)
+        NSApp.dockTile.badgeLabel = total > 0 ? "\(total)" : nil
+    }
+
     // MARK: - Konto
 
-    /// Tester innloggingen før noe lagres.
+    /// Tester innloggingen før noe lagres. Kontoen blir den som vises.
     func addAccount(_ account: Account, password: String) async throws {
         let client = try await IMAPClient.connect(account: account, password: password)
         await client.logout()
         try Keychain.savePassword(password, for: account.email)
-        account.save()
-        self.account = account
+        if let i = accounts.firstIndex(where: { $0.email.lowercased() == account.email.lowercased() }) {
+            accounts[i] = account
+        } else {
+            accounts.append(account)
+        }
+        Account.saveAll(accounts)
+        showAddAccount = false
+        if self.account == account {
+            await refresh()
+        } else {
+            await switchAccount(to: account)
+        }
+    }
+
+    /// Bytter til en annen konto. E-posten til den forrige holdes ikke i minnet.
+    func switchAccount(to a: Account) async {
+        guard a != account else { return }
+        resetMailboxState()
+        MessageWindows.closeAll()
+        account = a
+        UserDefaults.standard.set(a.email, forKey: Account.activeKey)
+        otherInboxUnread[a.email] = nil
         await refresh()
     }
 
+    /// Fjerner kontoen som vises nå, og sletter passordet. Andre kontoer berøres ikke.
     func signOut() {
-        if let a = account { Keychain.deletePassword(for: a.email) }
-        Account.remove()
-        account = nil
+        if let a = account {
+            Keychain.deletePassword(for: a.email)
+            accounts.removeAll { $0.email == a.email }
+            Account.saveAll(accounts)
+        }
+        resetMailboxState()
+        MessageWindows.closeAll()
+        if let next = accounts.first {
+            account = next
+            UserDefaults.standard.set(next.email, forKey: Account.activeKey)
+            otherInboxUnread[next.email] = nil
+            Task { await refresh() }
+        } else {
+            account = nil
+            UserDefaults.standard.removeObject(forKey: Account.activeKey)
+            otherInboxUnread = [:]
+        }
+    }
+
+    private func resetMailboxState() {
         messages = []
         currentMessage = nil
         selectedUID = nil
+        selection = []
+        aiFilter = nil
         folders = [.inbox]
         selectedFolder = .inbox
         inboxUnread = 0
         unreadCounts = [:]
         knownSenders = []
+        searchText = ""
         loadedFolders = false
         loadedKnownSenders = false
+    }
+
+    /// Antall uleste i innboksen til de andre kontoene, til kontovelgeren og app-ikonet.
+    /// Feiler en konto, hoppes den bare over.
+    func refreshOtherAccounts() async {
+        let others = accounts.filter { $0.email != account?.email }
+        var counts: [String: Int] = [:]
+        for a in others {
+            guard let pw = try? Keychain.password(for: a.email),
+                  let client = try? await IMAPClient.connect(account: a, password: pw) else { continue }
+            if let n = try? await client.unseenCount("INBOX") { counts[a.email] = n }
+            await client.logout()
+        }
+        otherInboxUnread = counts
     }
 
     func password() throws -> String {
@@ -112,6 +187,8 @@ final class MailStore: ObservableObject {
         defer { isLoading = false }
         do {
             let client = try await IMAPClient.connect(account: account, password: try password())
+            // Byttet brukeren konto mens vi koblet til, gjelder ikke svaret lenger.
+            guard self.account == account else { await client.logout(); return }
             if !loadedFolders, let list = try? await client.listFolders(), !list.isEmpty {
                 folders = list
                 loadedFolders = true
@@ -123,6 +200,7 @@ final class MailStore: ObservableObject {
             } else {
                 list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
             }
+            guard self.account == account else { await client.logout(); return }
             if selectedFolder.path == folderPath { messages = list }
             await updateUnreadCounts(using: client)
             // Fjern valg av e-poster som ikke lenger finnes.
@@ -136,8 +214,9 @@ final class MailStore: ObservableObject {
             }
             await client.logout()
         } catch {
-            errorMessage = error.localizedDescription
+            if self.account == account { errorMessage = error.localizedDescription }
         }
+        if accounts.count > 1 { await refreshOtherAccounts() }
     }
 
     func select(folder: MailFolder) async {

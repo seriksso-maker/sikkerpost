@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AccountSetupView: View {
     @EnvironmentObject var store: MailStore
+    /// true når skjemaet åpnes for å legge til en konto nummer to (eller flere).
+    var inSheet = false
 
     @State private var provider = Provider.all[0]
     @State private var name = ""
@@ -17,8 +19,9 @@ struct AccountSetupView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 6) {
-                Image(systemName: "checkmark.shield").font(.system(size: 44)).foregroundColor(Theme.accent)
-                Text("SMail").font(.largeTitle.bold())
+                Image(systemName: inSheet ? "person.crop.circle.badge.plus" : "checkmark.shield")
+                    .font(.system(size: 44)).foregroundColor(Theme.accent)
+                Text(inSheet ? "Legg til konto" : "SMail").font(.largeTitle.bold())
                 HStack(spacing: 16) {
                     CheckLine(text: "Kryptert tilkobling", color: Theme.good)
                     CheckLine(text: "Passord i nøkkelringen", color: Theme.good)
@@ -46,7 +49,10 @@ struct AccountSetupView: View {
 
                 if provider.id == "custom" || provider.id == "outlook" {
                     Section("Servere") {
-                        TextField("IMAP-server (port 993)", text: $imapHost)
+                        Text("Finn serverne hos e-postleverandøren din, ofte under «IMAP» eller «e-postprogram». Bare krypterte tilkoblinger (SSL/TLS) er tillatt.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        TextField("IMAP-server (port 993, SSL)", text: $imapHost)
                         TextField("SMTP-server", text: $smtpHost)
                         Picker("SMTP-port", selection: $smtpPort) {
                             Text("465 (TLS)").tag(465)
@@ -62,6 +68,11 @@ struct AccountSetupView: View {
                 }
 
                 HStack {
+                    if inSheet {
+                        Button("Avbryt") { store.showAddAccount = false }
+                            .keyboardShortcut(.cancelAction)
+                            .disabled(busy)
+                    }
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                     Button("Koble til") { Task { await connect() } }
