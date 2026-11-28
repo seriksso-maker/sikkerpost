@@ -7,6 +7,7 @@ struct MailboxView: View {
     @EnvironmentObject var store: MailStore
     @State private var confirmSignOut = false
     @State private var keyMonitor = ListKeyMonitor()
+    @AppStorage("contactPanel.v1") private var showContactPanel = true
 
     var body: some View {
         HSplitView {
@@ -16,9 +17,13 @@ struct MailboxView: View {
                 TopBar()
                 HSplitView {
                     MessageListPane()
-                        .frame(minWidth: 280, idealWidth: 340, maxWidth: 520)
+                        .frame(minWidth: 260, idealWidth: 320, maxWidth: 480)
                     ReadingPane()
                         .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    if showContactPanel, store.selection.count <= 1, let m = store.currentMessage {
+                        ContactPanel(message: m)
+                            .frame(minWidth: 210, idealWidth: 250, maxWidth: 320, maxHeight: .infinity)
+                    }
                 }
             }
             .background(Theme.canvas)
@@ -80,17 +85,50 @@ private struct KeyboardShortcuts: View {
 struct TopBar: View {
     @EnvironmentObject var store: MailStore
     @FocusState private var searchFocused: Bool
+    @AppStorage("contactPanel.v1") private var showContactPanel = true
 
     var body: some View {
         let targets = store.actionUIDs
         let none = targets.isEmpty
         HStack(spacing: 2) {
-            ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
-            if store.folder(.archive) != nil && store.selectedFolder.kind != .archive {
-                ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)", disabled: none) { Task { await store.archiveCurrent() } }
+            ToolIcon(icon: "square.and.pencil", help: "Ny e-post (⌘N)") { store.compose() }
+            ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
+                Task { await store.refresh() }
             }
-            if store.canMoveToJunk {
-                ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none) { Task { await store.moveCurrentToJunk() } }
+            .padding(.trailing, 8)
+
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundColor(Theme.neutralText)
+                TextField("Søk i mappen – trykk ↩ for å søke på serveren", text: $store.searchText)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                    .onSubmit { Task { await store.serverSearch(store.searchText) } }
+                if !store.searchText.isEmpty {
+                    Button { store.searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .font(.system(size: 13.5))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(minWidth: 200, idealWidth: 340, maxWidth: 420)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.pane))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(searchFocused ? Theme.accent : Theme.line, lineWidth: searchFocused ? 1.5 : 1))
+            .background(Button("") { searchFocused = true }.keyboardShortcut("f").opacity(0))
+            .help("Skriv for å filtrere lista. Trykk ↩ for å søke i hele mappen på serveren.")
+
+            if store.isLoading { ProgressView().controlSize(.small).padding(.leading, 6) }
+
+            Spacer(minLength: 12)
+
+            ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)",
+                     disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
+                Task { await store.archiveCurrent() }
+            }
+            ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
+            ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
+                Task { await store.moveCurrentToJunk() }
             }
             MoveMenuButton(uids: targets)
             ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
@@ -99,43 +137,21 @@ struct TopBar: View {
             ToolIcon(icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
                      help: store.anyUnflagged(targets) || none ? "Merk med stjerne (⇧⌘L)" : "Fjern stjerne (⇧⌘L)",
                      disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
-            ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
-                Task { await store.refresh() }
-            }
-            if store.isLoading { ProgressView().controlSize(.small).padding(.leading, 4) }
 
             Spacer(minLength: 12)
 
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundColor(Theme.neutralText)
-                TextField("Søk", text: $store.searchText)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                if !store.searchText.isEmpty {
-                    Button { store.searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .font(.system(size: 14))
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .frame(width: 260)
-            .background(Capsule().fill(Theme.field))
-            .overlay(Capsule().stroke(searchFocused ? Theme.accent : Theme.line, lineWidth: searchFocused ? 1.5 : 1))
-            .background(Button("") { searchFocused = true }.keyboardShortcut("f").opacity(0))
-
-            PillButton(title: "Ny e-post", icon: "paperplane.fill", fill: Theme.accentSoft, tint: Theme.accent) {
-                store.compose()
-            }
-            .help("Ny e-post (⌘N)")
             PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
                 store.showAssistant = true
             }
             .help("AI-assistent (⌘K)")
+            ToolIcon(icon: showContactPanel ? "person.crop.circle.fill" : "person.crop.circle",
+                     help: showContactPanel ? "Skjul avsenderpanelet" : "Vis avsenderpanelet") {
+                showContactPanel.toggle()
+            }
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Theme.canvas)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
 
@@ -211,31 +227,46 @@ struct SecureStatusPill: View {
     }
 }
 
-// MARK: - Sidepanel med mapper
+// MARK: - Sidepanel med kontoer og mapper
 
 struct FolderPane: View {
     @EnvironmentObject var store: MailStore
     @EnvironmentObject var updater: UpdateChecker
     @Binding var confirmSignOut: Bool
+    /// Kontoer brukeren har lagt sammen (pila peker til høyre).
+    @State private var collapsedAccounts: Set<String> = []
+    @State private var foldersCollapsed = false
+    /// Mapper med undermapper som er foldet ut.
+    @State private var expandedFolders: Set<String> = []
 
     private var mainFolders: [MailFolder] { store.folders.filter { $0.kind != .other } }
     private var otherFolders: [MailFolder] { store.folders.filter { $0.kind == .other } }
+    private var inUnreadView: Bool { store.selectedFolder.kind == .inbox && store.unreadOnly }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            accountMenu
-                .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 12)
+            HStack {
+                Text("Kontoer")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.muted)
+                Spacer()
+                optionsMenu
+            }
+            .padding(.leading, 18).padding(.trailing, 12).padding(.top, 14).padding(.bottom, 4)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(mainFolders) { row($0) }
-                    if !otherFolders.isEmpty {
-                        Text("Mapper")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(Theme.muted)
-                            .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 4)
-                        ForEach(otherFolders) { row($0) }
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(store.accounts, id: \.email) { a in
+                        accountSection(a)
                     }
+                    Button { store.showAddAccount = true } label: {
+                        Label("Legg til konto", systemImage: "plus")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(Theme.neutralText)
+                            .padding(.horizontal, 10).padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -260,32 +291,112 @@ struct FolderPane: View {
         .background(Theme.pane)
     }
 
-    private func row(_ folder: MailFolder) -> some View {
-        FolderRow(folder: folder,
-                  selected: folder == store.selectedFolder,
-                  count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0)) {
+    // MARK: Kontoer
+
+    @ViewBuilder private func accountSection(_ a: Account) -> some View {
+        let active = a.email == store.account?.email
+        let expanded = active && !collapsedAccounts.contains(a.email)
+        AccountHeaderRow(account: a, active: active, expanded: expanded,
+                         unread: active ? store.inboxUnread : (store.otherInboxUnread[a.email] ?? 0)) {
+            if active {
+                if collapsedAccounts.contains(a.email) { collapsedAccounts.remove(a.email) }
+                else { collapsedAccounts.insert(a.email) }
+            } else {
+                collapsedAccounts.remove(a.email)
+                Task { await store.switchAccount(to: a) }
+            }
+        }
+        if expanded {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(mainFolders) { f in
+                    folderRow(f, depth: 0)
+                    if f.kind == .inbox {
+                        FolderRow(icon: "envelope.badge", title: "Uleste",
+                                  selected: inUnreadView, count: 0) {
+                            store.unreadOnly = true
+                            if let inbox = store.folder(.inbox) { Task { await store.select(folder: inbox) } }
+                        }
+                    }
+                }
+                if !otherFolders.isEmpty {
+                    Button { foldersCollapsed.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .rotationEffect(.degrees(foldersCollapsed ? 0 : 90))
+                                .frame(width: 14)
+                            Text("Mapper")
+                                .font(.system(size: 12, weight: .semibold))
+                            Spacer()
+                        }
+                        .foregroundColor(Theme.muted)
+                        .padding(.top, 12).padding(.bottom, 3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(foldersCollapsed ? "Vis mappene" : "Skjul mappene")
+                    if !foldersCollapsed {
+                        ForEach(topLevel) { folderTree($0, depth: 0) }
+                    }
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.bottom, 10)
+        }
+    }
+
+    // MARK: Mapper og undermapper
+
+    /// Nærmeste mappe over denne («Jobb» for «Jobb/Kunder»). Både / og . brukes som skille av ulike servere.
+    private func parentPath(_ f: MailFolder) -> String? {
+        otherFolders.map(\.path)
+            .filter { p in p != f.path && (f.path.hasPrefix(p + "/") || f.path.hasPrefix(p + ".")) }
+            .max { $0.count < $1.count }
+    }
+
+    private var topLevel: [MailFolder] { otherFolders.filter { parentPath($0) == nil } }
+
+    private func children(of f: MailFolder) -> [MailFolder] {
+        otherFolders.filter { parentPath($0) == f.path }
+    }
+
+    private func shortName(_ f: MailFolder) -> String {
+        guard let p = parentPath(f) else { return f.displayName }
+        let full = MailFolder.decodeModifiedUTF7(f.path)
+        let parent = MailFolder.decodeModifiedUTF7(p)
+        return full.count > parent.count + 1 ? String(full.dropFirst(parent.count + 1)) : f.displayName
+    }
+
+    private func folderTree(_ f: MailFolder, depth: Int) -> AnyView {
+        let kids = children(of: f)
+        let open = expandedFolders.contains(f.path)
+        return AnyView(VStack(alignment: .leading, spacing: 1) {
+            folderRow(f, depth: depth, title: shortName(f), disclosure: kids.isEmpty ? nil : open)
+            if open {
+                ForEach(kids) { folderTree($0, depth: depth + 1) }
+            }
+        })
+    }
+
+    private func folderRow(_ folder: MailFolder, depth: Int, title: String? = nil, disclosure: Bool? = nil) -> some View {
+        FolderRow(icon: folder.icon,
+                  title: title ?? folder.displayName,
+                  depth: depth,
+                  selected: folder == store.selectedFolder && !(folder.kind == .inbox && store.unreadOnly),
+                  count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0),
+                  disclosure: disclosure,
+                  onDisclosure: {
+                      if expandedFolders.contains(folder.path) { expandedFolders.remove(folder.path) }
+                      else { expandedFolders.insert(folder.path) }
+                  }) {
+            store.unreadOnly = false
             Task { await store.select(folder: folder) }
         }
         .modifier(FolderDropTarget(folder: folder))
     }
 
-    private var accountMenu: some View {
+    private var optionsMenu: some View {
         Menu {
-            Section("Kontoer") {
-                ForEach(store.accounts, id: \.email) { a in
-                    Button {
-                        Task { await store.switchAccount(to: a) }
-                    } label: {
-                        if a.email == store.account?.email {
-                            Label(a.email, systemImage: "checkmark")
-                        } else if let n = store.otherInboxUnread[a.email], n > 0 {
-                            Text("\(a.email)  (\(n) uleste)")
-                        } else {
-                            Text(a.email)
-                        }
-                    }
-                }
-            }
             Button("Legg til konto …") { store.showAddAccount = true }
             Divider()
             Button("Ikke last ned bilder automatisk lenger") { store.resetImageChoices() }
@@ -293,64 +404,117 @@ struct FolderPane: View {
             Divider()
             Button("Fjern \(store.account?.email ?? "kontoen") …", role: .destructive) { confirmSignOut = true }
         } label: {
-            HStack(spacing: 9) {
-                SenderAvatar(name: store.account?.displayName.isEmpty == false
-                                ? store.account!.displayName : (store.account?.email ?? "?"),
-                             size: 28)
-                Text(store.account?.email ?? "")
-                    .font(.system(size: 13.5))
-                    .foregroundColor(Theme.neutralText)
-                    .lineLimit(1)
-                if store.otherInboxUnread.values.contains(where: { $0 > 0 }) {
-                    Circle().fill(Theme.accent).frame(width: 7, height: 7)
-                        .help("Uleste e-poster i en annen konto")
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(Theme.neutralText)
-            }
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 14))
+                .foregroundColor(Theme.neutralText)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Bytt konto eller legg til en ny")
+        .help("Kontoinnstillinger")
     }
 }
 
-private struct FolderRow: View {
-    let folder: MailFolder
-    let selected: Bool
-    let count: Int
+/// Én konto i sidepanelet. Klikk bytter til kontoen, eller folder mappene inn og ut.
+private struct AccountHeaderRow: View {
+    let account: Account
+    let active: Bool
+    let expanded: Bool
+    let unread: Int
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: selected ? folder.icon + ".fill" : folder.icon)
-                    .font(.system(size: 15))
-                    .frame(width: 22)
-                    .foregroundColor(Theme.folderColor(folder.kind))
-                Text(folder.displayName)
-                    .foregroundColor(.primary)
+            HStack(spacing: 7) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .foregroundColor(Theme.muted)
+                    .frame(width: 14)
+                SenderAvatar(name: account.label, size: 22)
+                Text(account.email)
+                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .foregroundColor(active ? .primary : Theme.neutralText)
                     .lineLimit(1)
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(Theme.neutralText)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.canvas))
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                if unread > 0 && !expanded {
+                    CountBadge(count: unread)
                 }
-                Spacer(minLength: 0)
             }
-            .font(.system(size: 14.5))
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear)))
+            .padding(.horizontal, 4).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Theme.hover : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help(active ? (expanded ? "Skjul mappene" : "Vis mappene") : "Bytt til \(account.email)")
+    }
+}
+
+private struct CountBadge: View {
+    let count: Int
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundColor(.white)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Capsule().fill(Theme.accent))
+    }
+}
+
+private struct FolderRow: View {
+    let icon: String
+    let title: String
+    var depth = 0
+    let selected: Bool
+    let count: Int
+    /// nil: ingen undermapper. true/false: foldet ut/inn.
+    var disclosure: Bool? = nil
+    var onDisclosure: () -> Void = {}
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let open = disclosure {
+                Button(action: onDisclosure) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .foregroundColor(Theme.muted)
+                        .frame(width: 14, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(open ? "Skjul undermapper" : "Vis undermapper")
+            } else {
+                Color.clear.frame(width: 14, height: 1)
+            }
+            Button(action: action) {
+                HStack(spacing: 9) {
+                    Image(systemName: icon)
+                        .font(.system(size: 13.5))
+                        .frame(width: 20)
+                        .foregroundColor(selected ? Theme.accent : Theme.neutralText)
+                    Text(title)
+                        .fontWeight(selected ? .semibold : .regular)
+                        .foregroundColor(selected ? Theme.accent : .primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if count > 0 { CountBadge(count: count) }
+                }
+                .font(.system(size: 13.5))
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(selected ? Theme.accentSoft : (hovering ? Theme.hover : Color.clear)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+        }
+        .padding(.leading, CGFloat(depth) * 14)
     }
 }
 
@@ -365,13 +529,13 @@ struct MessageListPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(store.selectedFolder.displayName)
-                        .font(.system(size: 34, weight: .heavy))
+                        .font(.system(size: 17, weight: .bold))
                         .lineLimit(1)
                     Text(unreadInFolder == 0 ? "Ingen uleste" : (unreadInFolder == 1 ? "1 ulest" : "\(unreadInFolder) uleste"))
-                        .font(.system(size: 13))
+                        .font(.system(size: 11.5))
                         .foregroundColor(Theme.neutralText)
                 }
                 Spacer()
@@ -383,7 +547,8 @@ struct MessageListPane: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 10)
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
+            Divider()
 
             AIFilterBanner()
             let groups = DateGroup.group(store.visibleMessages)
@@ -392,9 +557,11 @@ struct MessageListPane: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.title) { group in
                             Text(group.title)
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(Theme.muted)
-                                .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 4)
+                                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Theme.pane)
                             ForEach(group.messages) { msg in
                                 MessageRow(message: msg,
                                            assessment: store.assessment(for: msg),
@@ -423,7 +590,6 @@ struct MessageListPane: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 8)
                     .padding(.bottom, 12)
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
@@ -483,54 +649,59 @@ struct MessageRow: View {
         showRecipient ? "Til: " + MIME.displayName(from: message.to) : MIME.displayName(from: message.from)
     }
 
+    private var primary: Color { selected ? .white : .primary }
+    private var secondary: Color { selected ? Color.white.opacity(0.85) : Theme.neutralText }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            SenderAvatar(name: person, suspicious: assessment.level == .suspicious, size: 42)
-                .overlay(alignment: .topLeading) {
-                    if !message.seen {
-                        Circle().fill(Theme.accent)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(Theme.canvas, lineWidth: 2))
-                            .offset(x: -2, y: -2)
-                    }
+        HStack(alignment: .top, spacing: 8) {
+            // Venstre kolonne: blå prikk for ulest, ellers stjerne.
+            ZStack {
+                if !message.seen {
+                    Circle().fill(selected ? Color.white : Theme.accent).frame(width: 9, height: 9)
+                } else if message.flagged {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(selected ? .white : Theme.folderColor(.flagged))
                 }
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+            }
+            .frame(width: 14, height: 18)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if assessment.level == .suspicious {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(selected ? .white : Theme.warn)
+                            .help("Mistenkelig avsender")
+                    }
                     Text(person)
-                        .font(.system(size: 14.5, weight: message.seen ? .semibold : .bold))
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(primary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
-                    if message.flagged {
+                    if message.flagged && !message.seen {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(Theme.folderColor(.flagged))
-                            .help("Merket med stjerne")
+                            .font(.system(size: 10))
+                            .foregroundColor(selected ? .white : Theme.folderColor(.flagged))
                     }
                     if let d = message.date {
                         Text(Self.format(d))
                             .font(.system(size: 12))
-                            .foregroundColor(message.seen ? Theme.neutralText : Theme.accent)
+                            .foregroundColor(secondary)
                             .fixedSize()
                     }
                 }
-                HStack(spacing: 4) {
-                    if assessment.level == .suspicious {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(Theme.warn)
-                            .help("Mistenkelig avsender")
-                    }
-                    Text(message.subject)
-                        .font(.system(size: 13.5, weight: message.seen ? .regular : .bold))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
+                    .font(.system(size: 13, weight: message.seen ? .regular : .semibold))
+                    .foregroundColor(primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if !message.preview.isEmpty {
                     Text(message.preview)
-                        .font(.system(size: 13))
-                        .foregroundColor(Theme.neutralText)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -538,9 +709,12 @@ struct MessageRow: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 10)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear)))
+        .background(selected ? Theme.accent : (hovering ? Theme.hover : Theme.canvas))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
@@ -582,7 +756,7 @@ struct ReadingPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.canvas)
+        .background(Theme.pane)
     }
 }
 
@@ -638,10 +812,29 @@ struct MessageDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 19, weight: .semibold))
                 .textSelection(.enabled)
-                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+                .lineLimit(3)
+                .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
 
+            messageCard
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+                .padding(.horizontal, 14)
+
+            if !inWindow {
+                QuickReplyBox(message: message)
+                    .padding(.horizontal, 14).padding(.top, 10)
+            }
+            Color.clear.frame(height: 14)
+        }
+        .background(inWindow ? Theme.canvas : Theme.pane)
+    }
+
+    private var messageCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 14)
             if assessment.level == .suspicious {
                 WarningBanner(assessment: assessment,
                               onJunk: { move(to: .junk) },

@@ -419,6 +419,12 @@ final class MailStore: ObservableObject {
 
     private func startReply(_ message: MessageBody?, all: Bool) {
         guard let m = message else { return }
+        draft = makeReply(to: m, all: all)
+        showCompose = true
+    }
+
+    /// Fyller ut mottaker, emne og sitat for et svar.
+    func makeReply(to m: MessageBody, all: Bool) -> OutgoingDraft {
         var d = OutgoingDraft()
         let replyAddress = MIME.address(from: m.replyTo.isEmpty ? m.from : m.replyTo)
         d.to = replyAddress
@@ -432,8 +438,7 @@ final class MailStore: ObservableObject {
         d.subject = Self.prefixed(m.subject, with: "Re:", alternatives: ["re:", "sv:"])
         d.body = "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(Self.quote(m))"
         d.inReplyTo = m.messageID
-        draft = d
-        showCompose = true
+        return d
     }
 
     func forward(_ message: MessageBody? = nil) {
