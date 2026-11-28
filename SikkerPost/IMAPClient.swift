@@ -83,7 +83,7 @@ actor IMAPClient {
         return result.sorted { $0.uid > $1.uid }
     }
 
-    private static let summaryItems = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS)])"
+    private static let summaryItems = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.3000>)"
 
     private static func parseSummaries(_ responses: [IMAPResponse]) -> [MessageSummary] {
         var result: [MessageSummary] = []
@@ -91,17 +91,32 @@ actor IMAPClient {
             guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
             let seen = r.text.range(of: "\\Seen", options: .caseInsensitive) != nil
             let flagged = r.text.range(of: "\\Flagged", options: .caseInsensitive) != nil
-            let headers = MIME.parseHeaders(r.literals.first ?? Data())
+            // Hvilken literal er hodet og hvilken er teksten? Rekkefølgen følger svaret fra serveren.
+            let upper = r.text.uppercased()
+            let headerPos = upper.range(of: "BODY[HEADER")?.lowerBound
+            let textPos = upper.range(of: "BODY[TEXT]")?.lowerBound
+            var headerData = r.literals.first ?? Data()
+            var textData = Data()
+            if r.literals.count >= 2, let h = headerPos, let t = textPos {
+                headerData = h < t ? r.literals[0] : r.literals[1]
+                textData = h < t ? r.literals[1] : r.literals[0]
+            }
+            let headers = MIME.parseHeaders(headerData)
             let from = MIME.decodeEncodedWords(MIME.header("from", in: headers) ?? "")
             let subject = MIME.decodeEncodedWords(MIME.header("subject", in: headers) ?? "")
             let date = MIME.parseDate(MIME.header("date", in: headers) ?? "")
+            let preview = textData.isEmpty ? "" : MIME.preview(
+                contentType: MIME.header("content-type", in: headers) ?? "",
+                transferEncoding: MIME.header("content-transfer-encoding", in: headers) ?? "",
+                start: textData)
             result.append(MessageSummary(uid: uid,
                                          from: from.isEmpty ? "(ukjent avsender)" : from,
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
                                          date: date, seen: seen, flagged: flagged,
                                          replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
                                          authResults: MIME.header("authentication-results", in: headers) ?? "",
-                                         to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? "")))
+                                         to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? ""),
+                                         preview: preview))
         }
         return result.sorted { $0.uid > $1.uid }
     }

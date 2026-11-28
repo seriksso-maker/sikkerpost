@@ -52,12 +52,13 @@ struct MoveMenuButton: View {
                 Button(f.displayName) { Task { await store.move(uids: uids, to: f) } }
             }
         } label: {
-            Label("Flytt", systemImage: "folder")
-                .font(.system(size: 12.5))
+            Image(systemName: "folder")
+                .font(.system(size: 14))
+                .foregroundColor(uids.isEmpty ? Theme.muted : Theme.neutralText)
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
-        .padding(.horizontal, 6)
+        .menuIndicator(.hidden)
+        .frame(width: 32, height: 32)
         .disabled(uids.isEmpty)
         .help("Flytt til en annen mappe (eller dra e-postene til mappen)")
     }

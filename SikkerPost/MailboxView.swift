@@ -1,33 +1,29 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Hovedvinduet: verktøylinje øverst, mapper til venstre, e-postliste i midten og lesefelt til høyre.
+/// Hovedvinduet: sidepanel med mapper til venstre, og til høyre søk og knapper øverst,
+/// e-postlisten med stor overskrift og lesefeltet.
 struct MailboxView: View {
     @EnvironmentObject var store: MailStore
     @State private var confirmSignOut = false
     @State private var keyMonitor = ListKeyMonitor()
 
     var body: some View {
-        VStack(spacing: 0) {
-            RibbonBar(confirmSignOut: $confirmSignOut)
-            Divider()
-            HSplitView {
-                FolderPane()
-                    .frame(minWidth: 170, idealWidth: 210, maxWidth: 300)
-                MessageListPane()
-                    .frame(minWidth: 300, idealWidth: 380, maxWidth: 560)
-                ReadingPane()
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+        HSplitView {
+            FolderPane(confirmSignOut: $confirmSignOut)
+                .frame(minWidth: 190, idealWidth: 230, maxWidth: 320)
+            VStack(spacing: 0) {
+                TopBar()
+                HSplitView {
+                    MessageListPane()
+                        .frame(minWidth: 320, idealWidth: 420, maxWidth: 600)
+                    ReadingPane()
+                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
+            .background(Theme.canvas)
         }
-        .background(Theme.canvas)
         .navigationTitle(store.selectedFolder.displayName)
-        .searchable(text: $store.searchText, prompt: "Søk")
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                SecureStatusPill(host: store.account?.imapHost ?? "")
-            }
-        }
         .background(KeyboardShortcuts())
         .onChange(of: store.selectedUID) { uid in
             if let uid, store.selection.count <= 1 { Task { await store.open(uid: uid) } }
@@ -73,141 +69,119 @@ private struct KeyboardShortcuts: View {
     }
 }
 
-// MARK: - Verktøylinje
+// MARK: - Øverst: handlinger, søk og pilleknapper
 
-struct RibbonBar: View {
+struct TopBar: View {
     @EnvironmentObject var store: MailStore
-    @EnvironmentObject var updater: UpdateChecker
-    @Binding var confirmSignOut: Bool
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button { store.compose() } label: {
-                Label("Ny e-post", systemImage: "square.and.pencil")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.accent))
-            }
-            .buttonStyle(.plain)
-            .help("Ny e-post (⌘N)")
-            .padding(.trailing, 8)
-
-            RibbonDivider()
-            RibbonButton(title: "Slett", icon: "trash", disabled: store.actionUIDs.isEmpty) {
-                Task { await store.deleteCurrent() }
-            }
-            if store.canArchive {
-                RibbonButton(title: "Arkiver", icon: "archivebox", disabled: store.actionUIDs.isEmpty) {
-                    Task { await store.archiveCurrent() }
-                }
+        let targets = store.actionUIDs
+        let none = targets.isEmpty
+        HStack(spacing: 2) {
+            ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
+            if store.folder(.archive) != nil && store.selectedFolder.kind != .archive {
+                ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)", disabled: none) { Task { await store.archiveCurrent() } }
             }
             if store.canMoveToJunk {
-                RibbonButton(title: "Søppelpost", icon: "xmark.bin", disabled: store.actionUIDs.isEmpty) {
-                    Task { await store.moveCurrentToJunk() }
-                }
+                ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none) { Task { await store.moveCurrentToJunk() } }
             }
-            MoveMenuButton(uids: store.actionUIDs)
-            RibbonDivider()
-            let targets = store.actionUIDs
-            RibbonButton(title: store.anyUnread(targets) || targets.isEmpty ? "Merk lest" : "Merk ulest",
-                         icon: store.anyUnread(targets) || targets.isEmpty ? "envelope.open" : "envelope.badge",
-                         disabled: targets.isEmpty) {
-                Task { await store.toggleSeen(uids: targets) }
-            }
-            RibbonButton(title: store.anyUnflagged(targets) || targets.isEmpty ? "Stjerne" : "Fjern stjerne",
-                         icon: store.anyUnflagged(targets) || targets.isEmpty ? "star" : "star.slash",
-                         disabled: targets.isEmpty) {
-                Task { await store.toggleFlagged(uids: targets) }
-            }
-            RibbonDivider()
-            RibbonButton(title: "Svar", icon: "arrowshape.turn.up.left", disabled: store.currentMessage == nil) {
-                store.reply()
-            }
-            RibbonButton(title: "Svar alle", icon: "arrowshape.turn.up.left.2", disabled: store.currentMessage == nil) {
-                store.replyAll()
-            }
-            RibbonButton(title: "Videresend", icon: "arrowshape.turn.up.right", disabled: store.currentMessage == nil) {
-                store.forward()
-            }
-            RibbonDivider()
-            RibbonButton(title: "Hent post", icon: "arrow.clockwise", disabled: store.isLoading) {
+            MoveMenuButton(uids: targets)
+            ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
+                     help: store.anyUnread(targets) || none ? "Merk som lest (⇧⌘U)" : "Merk som ulest (⇧⌘U)",
+                     disabled: none) { Task { await store.toggleSeen(uids: targets) } }
+            ToolIcon(icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
+                     help: store.anyUnflagged(targets) || none ? "Merk med stjerne (⇧⌘L)" : "Fjern stjerne (⇧⌘L)",
+                     disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
+            ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
                 Task { await store.refresh() }
             }
-            RibbonDivider()
-            RibbonButton(title: "AI-assistent", icon: "sparkles", disabled: false) {
+            if store.isLoading { ProgressView().controlSize(.small).padding(.leading, 4) }
+
+            Spacer(minLength: 12)
+
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundColor(Theme.neutralText)
+                TextField("Søk", text: $store.searchText)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                if !store.searchText.isEmpty {
+                    Button { store.searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .font(.system(size: 14))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(width: 260)
+            .background(Capsule().fill(Theme.field))
+            .overlay(Capsule().stroke(searchFocused ? Theme.accent : Theme.line, lineWidth: searchFocused ? 1.5 : 1))
+            .background(Button("") { searchFocused = true }.keyboardShortcut("f").opacity(0))
+
+            PillButton(title: "Ny e-post", icon: "paperplane.fill", fill: Theme.accentSoft, tint: Theme.accent) {
+                store.compose()
+            }
+            .help("Ny e-post (⌘N)")
+            PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
                 store.showAssistant = true
             }
-            Spacer()
-            if updater.availableBuild != nil {
-                Button { updater.showUpdatePrompt = true } label: {
-                    Label("Ny versjon – oppdater", systemImage: "arrow.down.circle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Theme.good)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().stroke(Theme.good))
-                }
-                .buttonStyle(.plain)
-                .help("En ny versjon av SMail er klar. Klikk for å oppdatere.")
-                .padding(.trailing, 6)
-            }
-            if store.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
-            Menu {
-                Text(store.account?.email ?? "")
-                Divider()
-                Button("Ikke last ned bilder automatisk lenger") { store.resetImageChoices() }
-                    .disabled(!store.imagesAlwaysAll && store.imagesSenders.isEmpty && store.imagesDomains.isEmpty)
-                Divider()
-                Button("Logg ut og slett passord", role: .destructive) { confirmSignOut = true }
-            } label: {
-                SenderAvatar(name: store.account?.displayName.isEmpty == false
-                                ? store.account!.displayName : (store.account?.email ?? "?"),
-                             size: 26)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(store.account?.email ?? "Konto")
+            .help("AI-assistent (⌘K)")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Theme.ribbon)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.canvas)
     }
 }
 
-struct RibbonButton: View {
-    let title: String
+/// Rund ikonknapp i toppfeltet.
+struct ToolIcon: View {
     let icon: String
+    let help: String
     var disabled = false
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .foregroundColor(disabled ? Theme.muted : Theme.accent)
-                Text(title)
-                    .foregroundColor(disabled ? Theme.muted : .primary)
-            }
-            .font(.system(size: 12.5))
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 4).fill(hovering && !disabled ? Theme.hover : Color.clear))
-            .contentShape(Rectangle())
+            Image(systemName: icon)
+                .font(.system(size: 14))
+                .foregroundColor(disabled ? Theme.muted : Theme.neutralText)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(hovering && !disabled ? Theme.hover : Color.clear))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
+        .help(help)
         .onHover { hovering = $0 }
     }
 }
 
-private struct RibbonDivider: View {
+/// Myk, avrundet knapp med farget bakgrunn («Ny e-post», «AI»).
+struct PillButton: View {
+    let title: String
+    let icon: String
+    let fill: Color
+    let tint: Color
+    let action: () -> Void
+    @State private var hovering = false
+
     var body: some View {
-        Rectangle().fill(Theme.line).frame(width: 1, height: 20).padding(.horizontal, 4)
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(tint)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Capsule().fill(fill))
+                .overlay(Capsule().stroke(tint.opacity(hovering ? 0.35 : 0), lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
-/// «Kryptert forbindelse til Gmail» øverst i vinduet.
+/// «Kryptert forbindelse til Gmail» nederst i sidepanelet.
 struct SecureStatusPill: View {
     let host: String
 
@@ -215,7 +189,7 @@ struct SecureStatusPill: View {
         HStack(spacing: 5) {
             Image(systemName: "lock.fill").font(.system(size: 10))
             Text("Kryptert · \(Self.providerName(host))")
-                .font(.caption)
+                .font(.system(size: 11.5))
         }
         .foregroundColor(Theme.good)
         .help("All kontakt med e-postserveren er kryptert (TLS). Passordet ligger i nøkkelringen.")
@@ -231,36 +205,90 @@ struct SecureStatusPill: View {
     }
 }
 
-// MARK: - Mapper
+// MARK: - Sidepanel med mapper
 
 struct FolderPane: View {
     @EnvironmentObject var store: MailStore
+    @EnvironmentObject var updater: UpdateChecker
+    @Binding var confirmSignOut: Bool
+
+    private var mainFolders: [MailFolder] { store.folders.filter { $0.kind != .other } }
+    private var otherFolders: [MailFolder] { store.folders.filter { $0.kind == .other } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                    Text(store.account?.email ?? "")
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                }
-                .foregroundColor(Theme.neutralText)
-                .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6)
+        VStack(alignment: .leading, spacing: 0) {
+            accountMenu
+                .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 12)
 
-                ForEach(store.folders) { folder in
-                    FolderRow(folder: folder,
-                              selected: folder == store.selectedFolder,
-                              count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0)) {
-                        Task { await store.select(folder: folder) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(mainFolders) { row($0) }
+                    if !otherFolders.isEmpty {
+                        Text("Mapper")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(Theme.muted)
+                            .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 4)
+                        ForEach(otherFolders) { row($0) }
                     }
-                    .modifier(FolderDropTarget(folder: folder))
                 }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 8) {
+                if updater.availableBuild != nil {
+                    Button { updater.showUpdatePrompt = true } label: {
+                        Label("Ny versjon – oppdater", systemImage: "arrow.down.circle.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(Theme.mint)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(Theme.mintSoft))
+                    }
+                    .buttonStyle(.plain)
+                    .help("En ny versjon av SMail er klar. Klikk for å oppdatere.")
+                }
+                SecureStatusPill(host: store.account?.imapHost ?? "")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
         }
         .background(Theme.pane)
+    }
+
+    private func row(_ folder: MailFolder) -> some View {
+        FolderRow(folder: folder,
+                  selected: folder == store.selectedFolder,
+                  count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0)) {
+            Task { await store.select(folder: folder) }
+        }
+        .modifier(FolderDropTarget(folder: folder))
+    }
+
+    private var accountMenu: some View {
+        Menu {
+            Text(store.account?.email ?? "")
+            Divider()
+            Button("Ikke last ned bilder automatisk lenger") { store.resetImageChoices() }
+                .disabled(!store.imagesAlwaysAll && store.imagesSenders.isEmpty && store.imagesDomains.isEmpty)
+            Divider()
+            Button("Logg ut og slett passord", role: .destructive) { confirmSignOut = true }
+        } label: {
+            HStack(spacing: 9) {
+                SenderAvatar(name: store.account?.displayName.isEmpty == false
+                                ? store.account!.displayName : (store.account?.email ?? "?"),
+                             size: 28)
+                Text(store.account?.email ?? "")
+                    .font(.system(size: 13.5))
+                    .foregroundColor(Theme.neutralText)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(Theme.neutralText)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Konto")
     }
 }
 
@@ -273,23 +301,27 @@ private struct FolderRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: folder.icon)
-                    .frame(width: 18)
-                    .foregroundColor(selected ? Theme.accent : Theme.neutralText)
+            HStack(spacing: 10) {
+                Image(systemName: selected ? folder.icon + ".fill" : folder.icon)
+                    .font(.system(size: 15))
+                    .frame(width: 22)
+                    .foregroundColor(Theme.folderColor(folder.kind))
                 Text(folder.displayName)
-                    .fontWeight(selected || count > 0 ? .semibold : .regular)
+                    .foregroundColor(.primary)
                     .lineLimit(1)
-                Spacer()
                 if count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Theme.accent)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.neutralText)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.canvas))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
                 }
+                Spacer(minLength: 0)
             }
-            .font(.system(size: 13))
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 4).fill(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear)))
+            .font(.system(size: 14.5))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -302,11 +334,21 @@ private struct FolderRow: View {
 struct MessageListPane: View {
     @EnvironmentObject var store: MailStore
 
+    private var unreadInFolder: Int {
+        store.selectedFolder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[store.selectedFolder.path] ?? 0)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(store.selectedFolder.displayName)
-                    .font(.system(size: 17, weight: .semibold))
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.selectedFolder.displayName)
+                        .font(.system(size: 34, weight: .heavy))
+                        .lineLimit(1)
+                    Text(unreadInFolder == 0 ? "Ingen uleste" : (unreadInFolder == 1 ? "1 ulest" : "\(unreadInFolder) uleste"))
+                        .font(.system(size: 13))
+                        .foregroundColor(Theme.neutralText)
+                }
                 Spacer()
                 Picker("", selection: $store.unreadOnly) {
                     Text("Alle").tag(false)
@@ -316,8 +358,7 @@ struct MessageListPane: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            Divider()
+            .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 10)
 
             AIFilterBanner()
             let groups = DateGroup.group(store.visibleMessages)
@@ -326,9 +367,9 @@ struct MessageListPane: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.title) { group in
                             Text(group.title)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundColor(Theme.neutralText)
-                                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Theme.muted)
+                                .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 4)
                             ForEach(group.messages) { msg in
                                 MessageRow(message: msg,
                                            assessment: store.assessment(for: msg),
@@ -357,6 +398,8 @@ struct MessageListPane: View {
                             }
                         }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 12)
                 }
                 .onChange(of: store.selectedUID) { uid in
                     if let uid { proxy.scrollTo(uid) }
@@ -415,52 +458,55 @@ struct MessageRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Rectangle()
-                .fill(message.seen ? Color.clear : Theme.accent)
-                .frame(width: 3)
-            SenderAvatar(name: person, suspicious: assessment.level == .suspicious, size: 30)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: 12) {
+            SenderAvatar(name: person, suspicious: assessment.level == .suspicious, size: 42)
+                .overlay(alignment: .topLeading) {
+                    if !message.seen {
+                        Circle().fill(Theme.accent)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Theme.canvas, lineWidth: 2))
+                            .offset(x: -2, y: -2)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(person)
-                        .fontWeight(message.seen ? .regular : .semibold)
+                        .font(.system(size: 14.5, weight: message.seen ? .semibold : .bold))
                         .lineLimit(1)
                     Spacer()
                     if message.flagged {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 10))
-                            .foregroundColor(.orange)
+                            .font(.system(size: 11))
+                            .foregroundColor(Theme.folderColor(.flagged))
                             .help("Merket med stjerne")
                     }
                     if let d = message.date {
                         Text(Self.format(d))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundColor(message.seen ? Theme.neutralText : Theme.accent)
                     }
                 }
                 HStack(spacing: 4) {
                     if assessment.level == .suspicious {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundColor(Theme.warn)
                             .help("Mistenkelig avsender")
                     }
                     Text(message.subject)
-                        .fontWeight(message.seen ? .regular : .semibold)
-                        .foregroundColor(message.seen ? .primary : Theme.accentText)
+                        .font(.system(size: 13.5, weight: message.seen ? .regular : .bold))
                         .lineLimit(1)
                 }
-                .font(.system(size: 12.5))
+                if !message.preview.isEmpty {
+                    Text(message.preview)
+                        .font(.system(size: 13))
+                        .foregroundColor(Theme.neutralText)
+                        .lineLimit(1)
+                }
             }
-            .padding(.vertical, 8)
-            .padding(.trailing, 14)
         }
-        .font(.system(size: 13))
-        .background(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear))
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.line).frame(height: 0.5).padding(.leading, 54)
-        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(RoundedRectangle(cornerRadius: 10).fill(selected ? Theme.selection : (hovering ? Theme.hover : Color.clear)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
@@ -558,7 +604,7 @@ struct MessageDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 22, weight: .bold))
                 .textSelection(.enabled)
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
 

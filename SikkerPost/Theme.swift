@@ -4,28 +4,45 @@ import AppKit
 /// Farger og små byggeklosser for utseendet «Trygghet først».
 /// Alle farger har en lys og en mørk variant som følger Macens innstilling.
 enum Theme {
-    // Blått og nøytralt, i samme ånd som vanlige kontorprogrammer.
-    static let accent      = dynamic(light: 0x0F6CBD, dark: 0x479EF5)
-    static let accentSoft  = dynamic(light: 0xEBF3FC, dark: 0x1F3550)
-    static let accentText  = dynamic(light: 0x0F548C, dark: 0x9CCBFF)
-    static let selection   = dynamic(light: 0xCFE4FA, dark: 0x234A73)
-    static let hover       = dynamic(light: 0xF0F0F0, dark: 0x333333)
-    static let good        = dynamic(light: 0x107C10, dark: 0x54B054)
-    static let warn        = dynamic(light: 0xBC4B09, dark: 0xF7A35C)
-    static let warnSoft    = dynamic(light: 0xFFF4CE, dark: 0x3D3214)
+    // Lyst og luftig: hvitt arbeidsområde, varmt lysegrått sidepanel, blå og mintgrønn aksent.
+    static let accent      = dynamic(light: 0x2563EB, dark: 0x60A5FA)
+    static let accentSoft  = dynamic(light: 0xE8F1FD, dark: 0x1E3354)
+    static let accentText  = dynamic(light: 0x1D4ED8, dark: 0x9CC3FF)
+    static let mint        = dynamic(light: 0x0F8A5F, dark: 0x4ADE9F)
+    static let mintSoft    = dynamic(light: 0xE3F6EE, dark: 0x163A2C)
+    static let selection   = dynamic(light: 0xE3EDFB, dark: 0x263C5C)
+    static let hover       = dynamic(light: 0xF2F2F0, dark: 0x2C2C2C)
+    static let good        = dynamic(light: 0x15803D, dark: 0x4ADE80)
+    static let warn        = dynamic(light: 0xC2410C, dark: 0xFB923C)
+    static let warnSoft    = dynamic(light: 0xFFF5DB, dark: 0x3D3214)
     static let warnBorder  = dynamic(light: 0xF2D58A, dark: 0x6B5520)
     static let warnText    = dynamic(light: 0x5C3D00, dark: 0xF6DFA0)
-    static let neutralSoft = dynamic(light: 0xF0F0F0, dark: 0x2E2E2E)
-    static let neutralText = dynamic(light: 0x616161, dark: 0xADADAD)
-    static let muted       = dynamic(light: 0x9E9E9E, dark: 0x707070)
-    static let ribbon      = dynamic(light: 0xF5F5F5, dark: 0x2B2B2B)
-    static let pane        = dynamic(light: 0xFAFAFA, dark: 0x242424)
-    static let canvas      = dynamic(light: 0xFFFFFF, dark: 0x1F1F1F)
-    static let card        = dynamic(light: 0xFFFFFF, dark: 0x1F1F1F)
-    static let line        = dynamic(light: 0xE0E0E0, dark: 0x3A3A3A)
+    static let neutralSoft = dynamic(light: 0xF1F1EF, dark: 0x2E2E2E)
+    static let neutralText = dynamic(light: 0x6B6B6B, dark: 0xA8A8A8)
+    static let muted       = dynamic(light: 0xA3A3A3, dark: 0x707070)
+    static let ribbon      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
+    static let pane        = dynamic(light: 0xF7F7F5, dark: 0x232323)
+    static let canvas      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
+    static let card        = dynamic(light: 0xFFFFFF, dark: 0x262626)
+    static let line        = dynamic(light: 0xE7E7E4, dark: 0x383838)
+    static let field       = dynamic(light: 0xFFFFFF, dark: 0x2A2A2A)
 
-    /// Dempede farger til navnebobler, valgt ut fra navnet så samme person alltid får samme farge.
-    static let avatarColors: [UInt32] = [0x4F6BED, 0x0B6A0B, 0xC239B3, 0x8764B8, 0x038387, 0xCA5010, 0x986F0B, 0x00727A]
+    /// Klare farger til navnebobler, valgt ut fra navnet så samme person alltid får samme farge.
+    static let avatarColors: [UInt32] = [0xC026D3, 0x4F46E5, 0x0284C7, 0x059669, 0xD97706, 0xDC2626, 0x7C3AED, 0x0D9488]
+
+    /// Fargen på mappeikonet i sidepanelet.
+    static func folderColor(_ kind: MailFolder.Kind) -> Color {
+        switch kind {
+        case .inbox: return accent
+        case .drafts: return dynamic(light: 0x64748B, dark: 0x94A3B8)
+        case .sent: return dynamic(light: 0x0284C7, dark: 0x38BDF8)
+        case .flagged: return dynamic(light: 0xD97706, dark: 0xFBBF24)
+        case .archive: return dynamic(light: 0x0D9488, dark: 0x2DD4BF)
+        case .junk: return dynamic(light: 0xEA580C, dark: 0xFB923C)
+        case .trash: return dynamic(light: 0xDC2626, dark: 0xF87171)
+        case .other: return dynamic(light: 0x7C3AED, dark: 0xA78BFA)
+        }
+    }
 
     static func avatarColor(for name: String) -> Color {
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }

@@ -82,6 +82,31 @@ enum MIME {
 
     // MARK: - Hel melding
 
+    /// Kort forhåndsvisning av teksten, laget av starten på e-posten (hodet + de første bytene).
+    static func preview(contentType: String, transferEncoding: String, start: Data) -> String {
+        var raw = Data("Content-Type: \(contentType.isEmpty ? "text/plain" : contentType)\r\n".utf8)
+        if !transferEncoding.isEmpty { raw += Data("Content-Transfer-Encoding: \(transferEncoding)\r\n".utf8) }
+        raw += Data("\r\n".utf8) + start
+        let body = parseMessage(raw)
+        var text: String
+        if let plain = body.plainText {
+            text = plain
+        } else if var html = body.html {
+            if let r = html.range(of: "<body", options: .caseInsensitive) { html = String(html[r.lowerBound...]) }
+            if let r = html.range(of: "<style", options: .caseInsensitive) { html = String(html[..<r.lowerBound]) }
+            text = HTMLText.strip(html)
+            if let lt = text.lastIndex(of: "<") { text = String(text[..<lt]) }   // avkuttet tagg
+        } else {
+            return ""
+        }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix(">") }
+        let joined = lines.joined(separator: " ")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        return String(joined.prefix(180))
+    }
+
     static func parseMessage(_ data: Data) -> MessageBody {
         let (headerText, bodyText) = split(latin1(data))
         let headers = parseHeaders(headerText)
@@ -157,7 +182,9 @@ enum MIME {
         switch encoding {
         case "base64":
             let cleaned = String(decoding: data, as: UTF8.self).filter { !$0.isWhitespace }
-            return Data(base64Encoded: cleaned, options: .ignoreUnknownCharacters) ?? data
+            if let d = Data(base64Encoded: cleaned, options: .ignoreUnknownCharacters) { return d }
+            // Avkuttet (f.eks. bare starten av e-posten til forhåndsvisning): dekod det som er helt.
+            return Data(base64Encoded: String(cleaned.prefix(cleaned.count / 4 * 4)), options: .ignoreUnknownCharacters) ?? data
         case "quoted-printable":
             return decodeQuotedPrintable(data, underscoreIsSpace: false)
         default:
@@ -199,6 +226,10 @@ enum MIME {
             return s
         }
         if let s = String(data: data, encoding: .utf8) { return s }
+        // Avkuttet midt i et tegn? Prøv uten de siste bytene.
+        for n in 1...3 where data.count > n {
+            if let s = String(data: data.dropLast(n), encoding: .utf8) { return s }
+        }
         return latin1(data)
     }
 

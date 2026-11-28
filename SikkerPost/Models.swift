@@ -67,6 +67,8 @@ struct MessageSummary: Identifiable, Hashable {
     var replyTo: String = ""
     var authResults: String = ""
     var to: String = ""
+    /// Starten av teksten, vist i lista.
+    var preview: String = ""
     var id: UInt32 { uid }
 }
 
