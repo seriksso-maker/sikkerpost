@@ -14,6 +14,10 @@ final class MailStore: ObservableObject {
         didSet { updateDockBadge() }
     }
     @Published var showAddAccount = false
+    /// Mappene til hver konto (nøkkel: e-postadresse), så alle kan vises i sidepanelet samtidig.
+    @Published var folderCache: [String: [MailFolder]] = [:]
+    /// Uleste per mappe for kontoene som ikke vises nå.
+    @Published var otherUnreadCounts: [String: [String: Int]] = [:]
     @Published var folders: [MailFolder] = [.inbox]
     @Published var selectedFolder: MailFolder = .inbox
     /// Antall uleste i innboksen. Vises også som tall på app-ikonet i Docken.
@@ -108,11 +112,21 @@ final class MailStore: ObservableObject {
         }
     }
 
-    /// Bytter til en annen konto. E-posten til den forrige holdes ikke i minnet.
-    func switchAccount(to a: Account) async {
-        guard a != account else { return }
+    /// Bytter til en annen konto (og eventuelt rett til en av mappene der).
+    /// E-posten til den forrige holdes ikke i minnet.
+    func switchAccount(to a: Account, folder: MailFolder? = nil) async {
+        guard a != account else {
+            if let folder { await select(folder: folder) }
+            return
+        }
+        if let old = account {
+            otherUnreadCounts[old.email] = unreadCounts
+            otherInboxUnread[old.email] = inboxUnread
+        }
         resetMailboxState()
         MessageWindows.closeAll()
+        if let cached = folderCache[a.email], !cached.isEmpty { folders = cached }
+        if let folder { selectedFolder = folder }
         account = a
         UserDefaults.standard.set(a.email, forKey: Account.activeKey)
         otherInboxUnread[a.email] = nil
@@ -164,7 +178,15 @@ final class MailStore: ObservableObject {
         for a in others {
             guard let pw = try? Keychain.password(for: a.email),
                   let client = try? await IMAPClient.connect(account: a, password: pw) else { continue }
-            if let n = try? await client.unseenCount("INBOX") { counts[a.email] = n }
+            if let list = try? await client.listFolders(), !list.isEmpty { folderCache[a.email] = list }
+            var perFolder: [String: Int] = [:]
+            for f in folderCache[a.email] ?? [.inbox] {
+                if let n = try? await client.unseenCount(f.path) { perFolder[f.path] = n }
+            }
+            otherUnreadCounts[a.email] = perFolder
+            if let n = perFolder["INBOX"] ?? perFolder.first(where: { $0.key.uppercased() == "INBOX" })?.value {
+                counts[a.email] = n
+            }
             await client.logout()
         }
         otherInboxUnread = counts
@@ -192,6 +214,9 @@ final class MailStore: ObservableObject {
             if !loadedFolders, let list = try? await client.listFolders(), !list.isEmpty {
                 folders = list
                 loadedFolders = true
+                folderCache[account.email] = list
+                // Mappen som ble valgt i sidepanelet før kontoen var lastet: bruk serverens utgave.
+                if let same = list.first(where: { $0.path == selectedFolder.path }) { selectedFolder = same }
             }
             let folderPath = selectedFolder.path
             let list: [MessageSummary]

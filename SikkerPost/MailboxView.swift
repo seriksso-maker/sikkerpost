@@ -255,15 +255,12 @@ struct FolderPane: View {
     @EnvironmentObject var store: MailStore
     @EnvironmentObject var updater: UpdateChecker
     @Binding var confirmSignOut: Bool
-    /// Kontoer brukeren har lagt sammen (pila peker til høyre).
+    /// Kontoer brukeren har lagt sammen (pila peker til høyre). Alle er foldet ut fra start.
     @State private var collapsedAccounts: Set<String> = []
-    @State private var foldersCollapsed = false
-    /// Mapper med undermapper som er foldet ut.
+    /// Kontoer der «Mapper»-seksjonen er lagt sammen.
+    @State private var collapsedFolderSections: Set<String> = []
+    /// Mapper med undermapper som er foldet ut. Nøkkel: «e-post|sti».
     @State private var expandedFolders: Set<String> = []
-
-    private var mainFolders: [MailFolder] { store.folders.filter { $0.kind != .other } }
-    private var otherFolders: [MailFolder] { store.folders.filter { $0.kind == .other } }
-    private var inUnreadView: Bool { store.selectedFolder.kind == .inbox && store.unreadOnly }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -315,37 +312,67 @@ struct FolderPane: View {
 
     // MARK: Kontoer
 
+    private func isActive(_ a: Account) -> Bool { a.email == store.account?.email }
+
+    private func folders(of a: Account) -> [MailFolder] {
+        isActive(a) ? store.folders : (store.folderCache[a.email] ?? [])
+    }
+
+    private func count(_ f: MailFolder, in a: Account) -> Int {
+        if isActive(a) {
+            return f.kind == .inbox ? store.inboxUnread : (store.unreadCounts[f.path] ?? 0)
+        }
+        return store.otherUnreadCounts[a.email]?[f.path] ?? 0
+    }
+
+    private func open(_ f: MailFolder, in a: Account, unreadOnly: Bool = false) {
+        store.unreadOnly = unreadOnly
+        if isActive(a) {
+            Task { await store.select(folder: f) }
+        } else {
+            Task { await store.switchAccount(to: a, folder: f) }
+        }
+    }
+
     @ViewBuilder private func accountSection(_ a: Account) -> some View {
-        let active = a.email == store.account?.email
-        let expanded = active && !collapsedAccounts.contains(a.email)
+        let active = isActive(a)
+        let expanded = !collapsedAccounts.contains(a.email)
+        let all = folders(of: a)
+        let main = all.filter { $0.kind != .other }
+        let others = all.filter { $0.kind == .other }
         AccountHeaderRow(account: a, active: active, expanded: expanded,
                          unread: active ? store.inboxUnread : (store.otherInboxUnread[a.email] ?? 0)) {
-            if active {
-                if collapsedAccounts.contains(a.email) { collapsedAccounts.remove(a.email) }
-                else { collapsedAccounts.insert(a.email) }
-            } else {
-                collapsedAccounts.remove(a.email)
-                Task { await store.switchAccount(to: a) }
-            }
+            if collapsedAccounts.contains(a.email) { collapsedAccounts.remove(a.email) }
+            else { collapsedAccounts.insert(a.email) }
         }
         if expanded {
             VStack(alignment: .leading, spacing: 1) {
-                ForEach(mainFolders) { f in
-                    folderRow(f, depth: 0)
+                if all.isEmpty {
+                    Text("Henter mapper …")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.muted)
+                        .padding(.leading, 22).padding(.vertical, 4)
+                }
+                ForEach(main) { f in
+                    folderRow(f, in: a, depth: 0)
                     if f.kind == .inbox {
                         FolderRow(icon: "envelope.badge", title: "Uleste",
-                                  selected: inUnreadView, count: 0) {
-                            store.unreadOnly = true
-                            if let inbox = store.folder(.inbox) { Task { await store.select(folder: inbox) } }
+                                  selected: active && store.selectedFolder.kind == .inbox && store.unreadOnly,
+                                  count: 0) {
+                            open(f, in: a, unreadOnly: true)
                         }
                     }
                 }
-                if !otherFolders.isEmpty {
-                    Button { foldersCollapsed.toggle() } label: {
+                if !others.isEmpty {
+                    let sectionCollapsed = collapsedFolderSections.contains(a.email)
+                    Button {
+                        if sectionCollapsed { collapsedFolderSections.remove(a.email) }
+                        else { collapsedFolderSections.insert(a.email) }
+                    } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 9, weight: .bold))
-                                .rotationEffect(.degrees(foldersCollapsed ? 0 : 90))
+                                .rotationEffect(.degrees(sectionCollapsed ? 0 : 90))
                                 .frame(width: 14)
                             Text("Mapper")
                                 .font(.system(size: 12, weight: .semibold))
@@ -356,9 +383,11 @@ struct FolderPane: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(foldersCollapsed ? "Vis mappene" : "Skjul mappene")
-                    if !foldersCollapsed {
-                        ForEach(topLevel) { folderTree($0, depth: 0) }
+                    .help(sectionCollapsed ? "Vis mappene" : "Skjul mappene")
+                    if !sectionCollapsed {
+                        ForEach(others.filter { parentPath($0, among: others) == nil }) { f in
+                            folderTree(f, in: a, among: others, depth: 0)
+                        }
                     }
                 }
             }
@@ -370,51 +399,49 @@ struct FolderPane: View {
     // MARK: Mapper og undermapper
 
     /// Nærmeste mappe over denne («Jobb» for «Jobb/Kunder»). Både / og . brukes som skille av ulike servere.
-    private func parentPath(_ f: MailFolder) -> String? {
-        otherFolders.map(\.path)
+    private func parentPath(_ f: MailFolder, among list: [MailFolder]) -> String? {
+        list.map(\.path)
             .filter { p in p != f.path && (f.path.hasPrefix(p + "/") || f.path.hasPrefix(p + ".")) }
             .max { $0.count < $1.count }
     }
 
-    private var topLevel: [MailFolder] { otherFolders.filter { parentPath($0) == nil } }
-
-    private func children(of f: MailFolder) -> [MailFolder] {
-        otherFolders.filter { parentPath($0) == f.path }
-    }
-
-    private func shortName(_ f: MailFolder) -> String {
-        guard let p = parentPath(f) else { return f.displayName }
+    private func shortName(_ f: MailFolder, among list: [MailFolder]) -> String {
+        guard let p = parentPath(f, among: list) else { return f.displayName }
         let full = MailFolder.decodeModifiedUTF7(f.path)
         let parent = MailFolder.decodeModifiedUTF7(p)
         return full.count > parent.count + 1 ? String(full.dropFirst(parent.count + 1)) : f.displayName
     }
 
-    private func folderTree(_ f: MailFolder, depth: Int) -> AnyView {
-        let kids = children(of: f)
-        let open = expandedFolders.contains(f.path)
+    private func folderTree(_ f: MailFolder, in a: Account, among list: [MailFolder], depth: Int) -> AnyView {
+        let kids = list.filter { parentPath($0, among: list) == f.path }
+        let key = a.email + "|" + f.path
+        let isOpen = expandedFolders.contains(key)
         return AnyView(VStack(alignment: .leading, spacing: 1) {
-            folderRow(f, depth: depth, title: shortName(f), disclosure: kids.isEmpty ? nil : open)
-            if open {
-                ForEach(kids) { folderTree($0, depth: depth + 1) }
+            folderRow(f, in: a, depth: depth, title: shortName(f, among: list), disclosure: kids.isEmpty ? nil : isOpen)
+            if isOpen {
+                ForEach(kids) { folderTree($0, in: a, among: list, depth: depth + 1) }
             }
         })
     }
 
-    private func folderRow(_ folder: MailFolder, depth: Int, title: String? = nil, disclosure: Bool? = nil) -> some View {
-        FolderRow(icon: folder.icon,
-                  title: title ?? folder.displayName,
-                  depth: depth,
-                  selected: folder == store.selectedFolder && !(folder.kind == .inbox && store.unreadOnly),
-                  count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0),
-                  disclosure: disclosure,
-                  onDisclosure: {
-                      if expandedFolders.contains(folder.path) { expandedFolders.remove(folder.path) }
-                      else { expandedFolders.insert(folder.path) }
-                  }) {
-            store.unreadOnly = false
-            Task { await store.select(folder: folder) }
+    private func folderRow(_ folder: MailFolder, in a: Account, depth: Int,
+                           title: String? = nil, disclosure: Bool? = nil) -> some View {
+        let key = a.email + "|" + folder.path
+        let active = isActive(a)
+        return FolderRow(icon: folder.icon,
+                         title: title ?? folder.displayName,
+                         depth: depth,
+                         selected: active && folder == store.selectedFolder
+                            && !(folder.kind == .inbox && store.unreadOnly),
+                         count: count(folder, in: a),
+                         disclosure: disclosure,
+                         onDisclosure: {
+                             if expandedFolders.contains(key) { expandedFolders.remove(key) }
+                             else { expandedFolders.insert(key) }
+                         }) {
+            open(folder, in: a)
         }
-        .modifier(FolderDropTarget(folder: folder))
+        .modifier(FolderDropTarget(folder: folder, enabled: active))
     }
 
     private var optionsMenu: some View {
@@ -454,9 +481,9 @@ private struct AccountHeaderRow: View {
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .foregroundColor(Theme.muted)
                     .frame(width: 14)
-                SenderAvatar(name: account.label, size: 22)
+                SenderAvatar(name: account.label, size: 20)
                 Text(account.email)
-                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .font(.system(size: 12, weight: active ? .semibold : .regular))
                     .foregroundColor(active ? .primary : Theme.neutralText)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -479,7 +506,7 @@ private struct CountBadge: View {
     let count: Int
     var body: some View {
         Text("\(count)")
-            .font(.system(size: 11, weight: .bold))
+            .font(.system(size: 10.5, weight: .bold))
             .foregroundColor(.white)
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(Capsule().fill(Theme.accent))
@@ -517,7 +544,7 @@ private struct FolderRow: View {
             Button(action: action) {
                 HStack(spacing: 9) {
                     Image(systemName: icon)
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 12.5))
                         .frame(width: 20)
                         .foregroundColor(selected ? Theme.accent : Theme.neutralText)
                     Text(title)
@@ -527,8 +554,8 @@ private struct FolderRow: View {
                     Spacer(minLength: 4)
                     if count > 0 { CountBadge(count: count) }
                 }
-                .font(.system(size: 13.5))
-                .padding(.horizontal, 8).padding(.vertical, 6)
+                .font(.system(size: 12.5))
+                .padding(.horizontal, 8).padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 6)
                     .fill(selected ? Theme.accentSoft : (hovering ? Theme.hover : Color.clear)))
                 .contentShape(Rectangle())

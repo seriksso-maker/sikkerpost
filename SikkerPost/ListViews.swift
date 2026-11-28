@@ -68,13 +68,15 @@ struct MoveMenuButton: View {
 struct FolderDropTarget: ViewModifier {
     @EnvironmentObject var store: MailStore
     let folder: MailFolder
+    /// false for mapper i en annen konto enn den som vises: e-post kan ikke dras mellom kontoer.
+    var enabled = true
     @State private var targeted = false
 
     func body(content: Content) -> some View {
         content
-            .background(RoundedRectangle(cornerRadius: 4).stroke(Theme.accent, lineWidth: targeted ? 2 : 0))
+            .background(RoundedRectangle(cornerRadius: 4).stroke(Theme.accent, lineWidth: targeted && enabled ? 2 : 0))
             .onDrop(of: [UTType.plainText], isTargeted: $targeted) { providers in
-                guard folder != store.selectedFolder, let provider = providers.first else { return false }
+                guard enabled, folder != store.selectedFolder, let provider = providers.first else { return false }
                 _ = provider.loadObject(ofClass: NSString.self) { object, _ in
                     guard let text = object as? NSString else { return }
                     let payload = text as String
