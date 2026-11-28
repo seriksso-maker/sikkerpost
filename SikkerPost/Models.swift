@@ -63,6 +63,7 @@ struct MessageSummary: Identifiable, Hashable {
     var subject: String
     var date: Date?
     var seen: Bool
+    var flagged: Bool = false
     var replyTo: String = ""
     var authResults: String = ""
     var to: String = ""

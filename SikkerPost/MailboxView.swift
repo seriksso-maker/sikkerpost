@@ -1,9 +1,11 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Hovedvinduet: verktøylinje øverst, mapper til venstre, e-postliste i midten og lesefelt til høyre.
 struct MailboxView: View {
     @EnvironmentObject var store: MailStore
     @State private var confirmSignOut = false
+    @State private var keyMonitor = ListKeyMonitor()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,9 +30,11 @@ struct MailboxView: View {
         }
         .background(KeyboardShortcuts())
         .onChange(of: store.selectedUID) { uid in
-            if let uid { Task { await store.open(uid: uid) } }
+            if let uid, store.selection.count <= 1 { Task { await store.open(uid: uid) } }
         }
         .task { if store.messages.isEmpty { await store.refresh() } }
+        .onAppear { keyMonitor.start(store: store) }
+        .onDisappear { keyMonitor.stop() }
         .sheet(isPresented: $store.showCompose) { ComposeView() }
         .sheet(isPresented: $store.showAssistant) { AssistantView() }
         .alert("Noe gikk galt", isPresented: Binding(
@@ -58,6 +62,10 @@ private struct KeyboardShortcuts: View {
             Button("") { store.selectAdjacent(1) }.keyboardShortcut(.downArrow, modifiers: [])
             Button("") { store.selectAdjacent(-1) }.keyboardShortcut(.upArrow, modifiers: [])
             Button("") { Task { await store.deleteCurrent() } }.keyboardShortcut(.delete, modifiers: .command)
+            Button("") { Task { await store.toggleSeen(uids: store.actionUIDs) } }.keyboardShortcut("u", modifiers: [.command, .shift])
+            Button("") { Task { await store.toggleFlagged(uids: store.actionUIDs) } }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("") { Task { await store.archiveCurrent() } }.keyboardShortcut("a", modifiers: [.command, .control])
+            Button("") { Task { await store.moveCurrentToJunk() } }.keyboardShortcut("j", modifiers: [.command, .shift])
         }
         .opacity(0)
         .frame(width: 0, height: 0)
@@ -86,18 +94,31 @@ struct RibbonBar: View {
             .padding(.trailing, 8)
 
             RibbonDivider()
-            RibbonButton(title: "Slett", icon: "trash", disabled: store.selectedUID == nil) {
+            RibbonButton(title: "Slett", icon: "trash", disabled: store.actionUIDs.isEmpty) {
                 Task { await store.deleteCurrent() }
             }
             if store.canArchive {
-                RibbonButton(title: "Arkiver", icon: "archivebox", disabled: store.selectedUID == nil) {
+                RibbonButton(title: "Arkiver", icon: "archivebox", disabled: store.actionUIDs.isEmpty) {
                     Task { await store.archiveCurrent() }
                 }
             }
             if store.canMoveToJunk {
-                RibbonButton(title: "Søppelpost", icon: "xmark.bin", disabled: store.selectedUID == nil) {
+                RibbonButton(title: "Søppelpost", icon: "xmark.bin", disabled: store.actionUIDs.isEmpty) {
                     Task { await store.moveCurrentToJunk() }
                 }
+            }
+            MoveMenuButton(uids: store.actionUIDs)
+            RibbonDivider()
+            let targets = store.actionUIDs
+            RibbonButton(title: store.anyUnread(targets) || targets.isEmpty ? "Merk lest" : "Merk ulest",
+                         icon: store.anyUnread(targets) || targets.isEmpty ? "envelope.open" : "envelope.badge",
+                         disabled: targets.isEmpty) {
+                Task { await store.toggleSeen(uids: targets) }
+            }
+            RibbonButton(title: store.anyUnflagged(targets) || targets.isEmpty ? "Stjerne" : "Fjern stjerne",
+                         icon: store.anyUnflagged(targets) || targets.isEmpty ? "star" : "star.slash",
+                         disabled: targets.isEmpty) {
+                Task { await store.toggleFlagged(uids: targets) }
             }
             RibbonDivider()
             RibbonButton(title: "Svar", icon: "arrowshape.turn.up.left", disabled: store.currentMessage == nil) {
@@ -233,6 +254,7 @@ struct FolderPane: View {
                               count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0)) {
                         Task { await store.select(folder: folder) }
                     }
+                    .modifier(FolderDropTarget(folder: folder))
                 }
             }
             .padding(.horizontal, 6)
@@ -310,19 +332,26 @@ struct MessageListPane: View {
                                 MessageRow(message: msg,
                                            assessment: store.assessment(for: msg),
                                            showRecipient: store.showsRecipients,
-                                           selected: store.selectedUID == msg.uid)
+                                           selected: store.selection.contains(msg.uid))
                                     .id(msg.uid)
                                     .onTapGesture(count: 2) {
+                                        store.selection = [msg.uid]
                                         store.selectedUID = msg.uid
                                         MessageWindows.open(uid: msg.uid, subject: msg.subject,
                                                             folder: store.selectedFolder, store: store)
                                     }
                                     .onTapGesture {
-                                        store.selectedUID = msg.uid
-                                        if store.openInWindow {
+                                        store.click(msg.uid)
+                                        if store.openInWindow, store.selection.count == 1 {
                                             MessageWindows.open(uid: msg.uid, subject: msg.subject,
                                                                 folder: store.selectedFolder, store: store)
                                         }
+                                    }
+                                    .contextMenu { MessageContextMenu(uids: store.targets(forRow: msg.uid)) }
+                                    .onDrag {
+                                        NSItemProvider(object: MailStore.encodeDrag(
+                                            folder: store.selectedFolder,
+                                            uids: store.targets(forRow: msg.uid)) as NSString)
                                     }
                             }
                         }
@@ -397,6 +426,12 @@ struct MessageRow: View {
                         .fontWeight(message.seen ? .regular : .semibold)
                         .lineLimit(1)
                     Spacer()
+                    if message.flagged {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 10))
+                            .foregroundColor(.orange)
+                            .help("Merket med stjerne")
+                    }
                     if let d = message.date {
                         Text(Self.format(d))
                             .font(.system(size: 11.5))
@@ -448,7 +483,9 @@ struct ReadingPane: View {
 
     var body: some View {
         Group {
-            if store.isLoadingMessage {
+            if store.selection.count > 1 {
+                MultiSelectionView(uids: store.actionUIDs)
+            } else if store.isLoadingMessage {
                 ProgressView()
             } else if let m = store.currentMessage {
                 MessageDetailView(message: m, assessment: store.assessment(for: m))

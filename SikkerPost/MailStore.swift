@@ -15,7 +15,18 @@ final class MailStore: ObservableObject {
     /// Antall uleste per mappe (nøkkel: mappens sti på serveren).
     @Published var unreadCounts: [String: Int] = [:]
     @Published var messages: [MessageSummary] = []
-    @Published var selectedUID: UInt32?
+    /// E-posten som vises i lesefeltet. Når den endres, blir den også den eneste valgte.
+    @Published var selectedUID: UInt32? {
+        didSet {
+            if let u = selectedUID {
+                if !selection.contains(u) { selection = [u] }
+            } else {
+                selection = []
+            }
+        }
+    }
+    /// Alle valgte e-poster (⌘-klikk, ⇧-klikk, ⌘A).
+    @Published var selection: Set<UInt32> = []
     @Published var currentMessage: MessageBody?
     @Published var isLoading = false
     @Published var isLoadingMessage = false
@@ -106,15 +117,10 @@ final class MailStore: ObservableObject {
             let folderPath = selectedFolder.path
             let list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
             if selectedFolder.path == folderPath { messages = list }
-            // Antall uleste i hver mappe. Feiler én mappe, hoppes den bare over.
-            var counts: [String: Int] = [:]
-            for f in folders {
-                if let n = try? await client.unseenCount(f.path) { counts[f.path] = n }
-            }
-            unreadCounts = counts
-            if let n = counts["INBOX"] ?? folders.first(where: { $0.kind == .inbox }).flatMap({ counts[$0.path] }) {
-                inboxUnread = n
-            }
+            await updateUnreadCounts(using: client)
+            // Fjern valg av e-poster som ikke lenger finnes.
+            let present = Set(messages.map(\.uid))
+            if !selection.isSubset(of: present) { selection = selection.intersection(present) }
             // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
             if !loadedKnownSenders, let sent = folder(.sent),
                let known = try? await client.sentRecipients(sentFolder: sent.path, limit: 300) {
@@ -209,26 +215,9 @@ final class MailStore: ObservableObject {
     var canArchive: Bool { folder(.archive) != nil && selectedFolder.kind == .inbox }
     var canMoveToJunk: Bool { folder(.junk) != nil && selectedFolder.kind != .junk }
 
-    func deleteCurrent() async {
-        guard selectedFolder.kind != .trash else {
-            errorMessage = "E-posten ligger allerede i «Slettede elementer». Den slettes for godt av Gmail etter 30 dager."
-            return
-        }
-        await moveCurrent(to: .trash, missing: "Fant ingen mappe for slettede elementer på serveren.")
-    }
-
-    func archiveCurrent() async {
-        await moveCurrent(to: .archive, missing: "Fant ingen arkivmappe på serveren.")
-    }
-
-    func moveCurrentToJunk() async {
-        await moveCurrent(to: .junk, missing: "Fant ingen søppelpost-mappe på serveren.")
-    }
-
-    private func moveCurrent(to kind: MailFolder.Kind, missing: String) async {
-        guard let uid = selectedUID else { return }
-        _ = await move(uid: uid, from: selectedFolder, to: kind, missing: missing)
-    }
+    func deleteCurrent() async { await delete(uids: actionUIDs) }
+    func archiveCurrent() async { await archive(uids: actionUIDs) }
+    func moveCurrentToJunk() async { await moveToJunk(uids: actionUIDs) }
 
     /// Flytter en e-post (f.eks. fra et eget vindu). Returnerer true hvis det gikk.
     @discardableResult

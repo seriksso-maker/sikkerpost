@@ -75,6 +75,7 @@ actor IMAPClient {
         for r in responses where r.text.contains(" FETCH (") {
             guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
             let seen = r.text.range(of: "\\Seen", options: .caseInsensitive) != nil
+            let flagged = r.text.range(of: "\\Flagged", options: .caseInsensitive) != nil
             let headers = MIME.parseHeaders(r.literals.first ?? Data())
             let from = MIME.decodeEncodedWords(MIME.header("from", in: headers) ?? "")
             let subject = MIME.decodeEncodedWords(MIME.header("subject", in: headers) ?? "")
@@ -82,7 +83,7 @@ actor IMAPClient {
             result.append(MessageSummary(uid: uid,
                                          from: from.isEmpty ? "(ukjent avsender)" : from,
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
-                                         date: date, seen: seen,
+                                         date: date, seen: seen, flagged: flagged,
                                          replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
                                          authResults: MIME.header("authentication-results", in: headers) ?? "",
                                          to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? "")))
