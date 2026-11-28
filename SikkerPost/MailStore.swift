@@ -12,6 +12,8 @@ final class MailStore: ObservableObject {
     @Published var inboxUnread = 0 {
         didSet { NSApp.dockTile.badgeLabel = inboxUnread > 0 ? "\(inboxUnread)" : nil }
     }
+    /// Antall uleste per mappe (nøkkel: mappens sti på serveren).
+    @Published var unreadCounts: [String: Int] = [:]
     @Published var messages: [MessageSummary] = []
     @Published var selectedUID: UInt32?
     @Published var currentMessage: MessageBody?
@@ -73,6 +75,7 @@ final class MailStore: ObservableObject {
         folders = [.inbox]
         selectedFolder = .inbox
         inboxUnread = 0
+        unreadCounts = [:]
         knownSenders = []
         loadedFolders = false
         loadedKnownSenders = false
@@ -102,7 +105,15 @@ final class MailStore: ObservableObject {
             let folderPath = selectedFolder.path
             let list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
             if selectedFolder.path == folderPath { messages = list }
-            if let n = try? await client.unseenCount("INBOX") { inboxUnread = n }
+            // Antall uleste i hver mappe. Feiler én mappe, hoppes den bare over.
+            var counts: [String: Int] = [:]
+            for f in folders {
+                if let n = try? await client.unseenCount(f.path) { counts[f.path] = n }
+            }
+            unreadCounts = counts
+            if let n = counts["INBOX"] ?? folders.first(where: { $0.kind == .inbox }).flatMap({ counts[$0.path] }) {
+                inboxUnread = n
+            }
             // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
             if !loadedKnownSenders, let sent = folder(.sent),
                let known = try? await client.sentRecipients(sentFolder: sent.path, limit: 300) {
@@ -137,11 +148,17 @@ final class MailStore: ObservableObject {
             currentMessage = body
             if let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
                 messages[i].seen = true
-                if selectedFolder.kind == .inbox { inboxUnread = max(0, inboxUnread - 1) }
+                markedRead(in: selectedFolder)
             }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Trekker én fra telleren for mappen når en ulest e-post åpnes.
+    private func markedRead(in folder: MailFolder) {
+        if let n = unreadCounts[folder.path] { unreadCounts[folder.path] = max(0, n - 1) }
+        if folder.kind == .inbox { inboxUnread = max(0, inboxUnread - 1) }
     }
 
     /// Henter en hel e-post (til eget vindu). Markeres som lest.
@@ -152,7 +169,7 @@ final class MailStore: ObservableObject {
         await client.logout()
         if folder == selectedFolder, let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
             messages[i].seen = true
-            if folder.kind == .inbox { inboxUnread = max(0, inboxUnread - 1) }
+            markedRead(in: folder)
         }
         return body
     }

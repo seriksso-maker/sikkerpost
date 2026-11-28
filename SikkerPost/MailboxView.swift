@@ -225,7 +225,7 @@ struct FolderPane: View {
                 ForEach(store.folders) { folder in
                     FolderRow(folder: folder,
                               selected: folder == store.selectedFolder,
-                              count: folder.kind == .inbox ? store.inboxUnread : 0) {
+                              count: folder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[folder.path] ?? 0)) {
                         Task { await store.select(folder: folder) }
                     }
                 }
