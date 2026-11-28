@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AppKit
 
 /// Appens tilstand. E-post holdes kun i minnet – ingenting lagres på disken.
 @MainActor
@@ -7,7 +8,10 @@ final class MailStore: ObservableObject {
     @Published var account: Account? = Account.load()
     @Published var folders: [MailFolder] = [.inbox]
     @Published var selectedFolder: MailFolder = .inbox
-    @Published var inboxUnread = 0
+    /// Antall uleste i innboksen. Vises også som tall på app-ikonet i Docken.
+    @Published var inboxUnread = 0 {
+        didSet { NSApp.dockTile.badgeLabel = inboxUnread > 0 ? "\(inboxUnread)" : nil }
+    }
     @Published var messages: [MessageSummary] = []
     @Published var selectedUID: UInt32?
     @Published var currentMessage: MessageBody?
@@ -30,9 +34,9 @@ final class MailStore: ObservableObject {
     /// «Last ned bilder» for én e-post gjelder bare til appen lukkes.
     @Published var imagesThisSession: Set<String> = []
 
-    /// Åpne e-post i eget vindu når den klikkes (i stedet for i lesefeltet).
-    @Published var openInWindow: Bool = (UserDefaults.standard.object(forKey: "openInWindow.v1") as? Bool) ?? true {
-        didSet { UserDefaults.standard.set(openInWindow, forKey: "openInWindow.v1") }
+    /// Åpne e-post også i eget vindu ved vanlig klikk. Lesefeltet vises alltid; dobbeltklikk åpner alltid eget vindu.
+    @Published var openInWindow: Bool = (UserDefaults.standard.object(forKey: "openInWindow.v2") as? Bool) ?? false {
+        didSet { UserDefaults.standard.set(openInWindow, forKey: "openInWindow.v2") }
     }
 
     private var loadedFolders = false
@@ -236,7 +240,7 @@ final class MailStore: ObservableObject {
             }
             messages.removeAll { $0.uid == uid }
             currentMessage = nil
-            selectedUID = openInWindow ? nil : nextUID
+            selectedUID = nextUID
             return true
         } catch {
             errorMessage = error.localizedDescription

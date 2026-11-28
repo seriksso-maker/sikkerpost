@@ -12,15 +12,10 @@ struct MailboxView: View {
             HSplitView {
                 FolderPane()
                     .frame(minWidth: 170, idealWidth: 210, maxWidth: 300)
-                if store.openInWindow {
-                    MessageListPane()
-                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    MessageListPane()
-                        .frame(minWidth: 300, idealWidth: 380, maxWidth: 560)
-                    ReadingPane()
-                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                }
+                MessageListPane()
+                    .frame(minWidth: 300, idealWidth: 380, maxWidth: 560)
+                ReadingPane()
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(Theme.canvas)
@@ -33,7 +28,7 @@ struct MailboxView: View {
         }
         .background(KeyboardShortcuts())
         .onChange(of: store.selectedUID) { uid in
-            if let uid, !store.openInWindow { Task { await store.open(uid: uid) } }
+            if let uid { Task { await store.open(uid: uid) } }
         }
         .task { if store.messages.isEmpty { await store.refresh() } }
         .sheet(isPresented: $store.showCompose) { ComposeView() }
