@@ -801,36 +801,36 @@ struct RemoteImagesBanner: View {
     private var domain: String { Safety.domain(of: address) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "info.circle")
-                    .foregroundColor(Theme.neutralText)
-                (Text("Bilder er ikke lastet ned. ").fontWeight(.semibold)
-                    + Text("De ligger på nettet, og hvis de hentes, får avsenderen vite at du har åpnet e-posten.")
-                        .foregroundColor(Theme.neutralText))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 14) {
-                Button("Last ned bilder") { store.allowImagesOnce(message) }
-                if !suspicious {
+        HStack(spacing: 8) {
+            Image(systemName: "photo")
+                .foregroundColor(Theme.neutralText)
+            Text("Bilder er ikke lastet ned")
+                .foregroundColor(Theme.neutralText)
+                .lineLimit(1)
+                .help("Bildene ligger på nettet. Hvis de hentes, får avsenderen vite at du har åpnet e-posten.")
+            Spacer(minLength: 8)
+            Button("Last ned") { store.allowImagesOnce(message) }
+                .buttonStyle(.link)
+                .font(.system(size: 12, weight: .semibold))
+            if !suspicious {
+                Menu {
                     Button("Last ned bilder i all e-post") { store.allowImagesEverywhere() }
                     if !address.isEmpty {
                         Button("Alltid fra \(address)") { store.allowImages(fromSenderOf: message) }
-                            .lineLimit(1)
                     }
                     if !domain.isEmpty {
                         Button("Alltid fra @\(domain)") { store.allowImages(fromDomainOf: message) }
-                            .lineLimit(1)
                     }
+                } label: {
+                    Text("Flere valg").font(.system(size: 12, weight: .semibold))
                 }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
-            .buttonStyle(.link)
-            .font(.system(size: 12.5, weight: .semibold))
         }
-        .font(.system(size: 12.5))
-        .padding(10)
+        .font(.system(size: 12))
+        .padding(.horizontal, 10).padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.accentSoft))
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.accent.opacity(0.25)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accentSoft))
     }
 }
