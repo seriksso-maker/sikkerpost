@@ -64,7 +64,7 @@ jobs:
               --preserve-metadata=identifier,entitlements,flags,runtime "$B"
           done
           codesign -d -r- "$APP"
-          codesign -d -r- "$APP" 2>&1 | grep -q "certificate leaf" || { echo "Ikke signert med fast sertifikat"; exit 1; }
+          codesign -d -r- "$APP" 2>&1 | grep -q "certificate root = H\"4f7976524e82dac726180a56eb157d33c6c87570\"" || { echo "Ikke signert med fast sertifikat"; exit 1; }
       - name: Sjekk appen
         run: |
           APP=build/Build/Products/Release/SMail.app
