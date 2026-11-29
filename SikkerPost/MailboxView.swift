@@ -581,10 +581,10 @@ struct MessageListPane: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.selectedFolder.displayName)
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                         .lineLimit(1)
                     Text(unreadInFolder == 0 ? "Ingen uleste" : (unreadInFolder == 1 ? "1 ulest" : "\(unreadInFolder) uleste"))
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .foregroundColor(Theme.neutralText)
                 }
                 Spacer()
@@ -606,7 +606,7 @@ struct MessageListPane: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.title) { group in
                             Text(group.title)
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(Theme.muted)
                                 .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -724,7 +724,7 @@ struct MessageRow: View {
                             .help("Mistenkelig avsender")
                     }
                     Text(person)
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(primary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -736,20 +736,20 @@ struct MessageRow: View {
                     }
                     if let d = message.date {
                         Text(Self.format(d))
-                            .font(.system(size: 12))
+                            .font(.system(size: 11))
                             .foregroundColor(secondary)
                             .fixedSize()
                     }
                 }
                 Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
-                    .font(.system(size: 13, weight: message.seen ? .regular : .semibold))
+                    .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
                     .foregroundColor(primary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !message.preview.isEmpty {
                     Text(message.preview)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 11.5))
                         .foregroundColor(secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)

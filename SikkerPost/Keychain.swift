@@ -7,6 +7,11 @@ import Security
 enum Keychain {
     private static let service = "no.steinar.sikkerpost"
 
+    /// Passordene holdes i minnet mens appen er åpen, så nøkkelringen bare blir spurt én gang per konto
+    /// (ikke ved hver eneste tilkobling). Lagres aldri på disk utenfor nøkkelringen.
+    private static var cache: [String: String] = [:]
+    private static let lock = NSLock()
+
     enum KeychainError: LocalizedError {
         case status(OSStatus)
         case oldItemLocked
@@ -35,6 +40,7 @@ enum Keychain {
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
+        lock.lock(); cache[account] = password; lock.unlock()
         let updateStatus = SecItemUpdate(base as CFDictionary, update as CFDictionary)
         if updateStatus == errSecSuccess { return }
 
@@ -53,6 +59,10 @@ enum Keychain {
     }
 
     static func password(for account: String) throws -> String {
+        lock.lock()
+        let cached = cache[account]
+        lock.unlock()
+        if let cached { return cached }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -66,10 +76,12 @@ enum Keychain {
               let pw = String(data: data, encoding: .utf8) else {
             throw KeychainError.status(status)
         }
+        lock.lock(); cache[account] = pw; lock.unlock()
         return pw
     }
 
     static func deletePassword(for account: String) {
+        lock.lock(); cache[account] = nil; lock.unlock()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
