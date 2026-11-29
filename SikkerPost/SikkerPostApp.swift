@@ -44,6 +44,11 @@ struct SikkerPostApp: App {
                     .disabled(store.account == nil)
             }
         }
+
+        Settings {
+            SettingsView()
+                .environmentObject(store)
+        }
     }
 }
 
