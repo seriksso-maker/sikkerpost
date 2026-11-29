@@ -27,9 +27,10 @@ extension MailStore {
     }
 
     /// Sender et kort svar rett fra lesefeltet, uten å åpne skrivevinduet.
-    func sendQuickReply(to m: MessageBody, text: String) async throws {
+    func sendQuickReply(to m: MessageBody, text: String, attachments: [OutgoingAttachment] = []) async throws {
         var d = makeReply(to: m, all: false)
         d.body = text + d.body
+        d.attachments = attachments
         draft = d
         try await send()
     }
@@ -46,6 +47,7 @@ struct QuickReplyBox: View {
     @State private var sending = false
     @State private var error: String?
     @State private var sent = false
+    @State private var files: [OutgoingAttachment] = []
 
     private var name: String { MIME.displayName(from: message.replyTo.isEmpty ? message.from : message.replyTo) }
 
@@ -59,7 +61,9 @@ struct QuickReplyBox: View {
                     Button {
                         store.reply(to: message)
                         store.draft.body = text + store.draft.body
+                        store.draft.attachments = files
                         text = ""
+                        files = []
                         open = false
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -73,6 +77,9 @@ struct QuickReplyBox: View {
                 TextEditor(text: $text)
                     .font(.system(size: 13.5))
                     .frame(height: 110)
+                if !files.isEmpty {
+                    AttachmentChips(files: $files)
+                }
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 12))
@@ -92,11 +99,17 @@ struct QuickReplyBox: View {
                     .disabled(!canSend)
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("Send (⌘↩)")
+                    Button { files += OutgoingAttachment.pick() } label: {
+                        Image(systemName: "paperclip").foregroundColor(Theme.neutralText)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Legg ved filer")
                     if sending { ProgressView().controlSize(.small) }
                     Spacer()
                     CheckLine(text: "Sendes kryptert", color: Theme.good)
                     Button {
                         text = ""
+                        files = []
                         error = nil
                         open = false
                     } label: {
@@ -135,8 +148,9 @@ struct QuickReplyBox: View {
         error = nil
         Task {
             do {
-                try await store.sendQuickReply(to: message, text: text)
+                try await store.sendQuickReply(to: message, text: text, attachments: files)
                 text = ""
+                files = []
                 open = false
                 sent = true
             } catch {
@@ -286,5 +300,34 @@ private struct SmallPanelButton: View {
                 .background(Capsule().fill(Theme.accentSoft))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Vedlegg som skal sendes
+
+/// Små «brikker» med filnavn og størrelse, og et kryss for å fjerne vedlegget.
+struct AttachmentChips: View {
+    @Binding var files: [OutgoingAttachment]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(files) { f in
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc").foregroundColor(Theme.accent)
+                        Text(f.filename).lineLimit(1)
+                        Text(OutgoingAttachment.sizeText(f.data.count)).foregroundColor(Theme.neutralText)
+                        Button { files.removeAll { $0.id == f.id } } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Fjern vedlegget")
+                    }
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accentSoft))
+                }
+            }
+        }
     }
 }

@@ -1,11 +1,50 @@
 import Foundation
 
+import UniformTypeIdentifiers
+import AppKit
+
 struct OutgoingMessage {
     var to: [String]
     var cc: [String]
     var subject: String
     var body: String
     var inReplyTo: String?
+    var attachments: [OutgoingAttachment] = []
+}
+
+/// En fil som skal sendes med e-posten. Holdes bare i minnet til e-posten er sendt.
+struct OutgoingAttachment: Identifiable, Hashable {
+    let id = UUID()
+    let filename: String
+    let mimeType: String
+    let data: Data
+
+    /// Gmail og de fleste andre godtar 25 MB, men vedlegg blir ca. 1/3 større når de sendes.
+    static let maxTotalBytes = 18 * 1024 * 1024
+
+    static func from(url: URL) throws -> OutgoingAttachment {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        return OutgoingAttachment(filename: url.lastPathComponent, mimeType: type, data: data)
+    }
+
+    /// Lar brukeren velge filer i Finder. Appen får bare lese filene som velges.
+    @MainActor static func pick() -> [OutgoingAttachment] {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "Legg ved"
+        panel.message = "Velg filer som skal legges ved e-posten"
+        guard panel.runModal() == .OK else { return [] }
+        return panel.urls.compactMap { try? from(url: $0) }
+    }
+
+    static func sizeText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
 }
 
 /// Minimal SMTP-klient (RFC 5321). Sender aldri passord eller e-post ukryptert:
@@ -57,7 +96,7 @@ enum SMTPClient {
             _ = try await command(conn, "RCPT TO:<\(r)>", expect: 250, alsoOK: [251])
         }
         _ = try await command(conn, "DATA", expect: 354)
-        try await conn.write(build(message, account: account) + "\r\n.\r\n")
+        try await conn.write(build(message, account: account) + "\r\n.\r\n", timeout: 600)
         try await expect(conn, 250)
         _ = try? await command(conn, "QUIT", expect: 221)
     }
@@ -84,20 +123,45 @@ enum SMTPClient {
             h.append("References: \(clean)")
         }
         h.append("MIME-Version: 1.0")
-        h.append("Content-Type: text/plain; charset=utf-8")
-        h.append("Content-Transfer-Encoding: base64")
 
         // Base64 gjør at innholdet aldri kan tolkes som SMTP-kommandoer.
-        let b64 = Data(m.body.replacingOccurrences(of: "\r\n", with: "\n")
-                             .replacingOccurrences(of: "\n", with: "\r\n").utf8).base64EncodedString()
-        var lines: [String] = []
-        var idx = b64.startIndex
-        while idx < b64.endIndex {
-            let end = b64.index(idx, offsetBy: 76, limitedBy: b64.endIndex) ?? b64.endIndex
-            lines.append(String(b64[idx..<end]))
-            idx = end
+        let text = base64Lines(Data(m.body.replacingOccurrences(of: "\r\n", with: "\n")
+                                          .replacingOccurrences(of: "\n", with: "\r\n").utf8))
+        guard !m.attachments.isEmpty else {
+            h.append("Content-Type: text/plain; charset=utf-8")
+            h.append("Content-Transfer-Encoding: base64")
+            return h.joined(separator: "\r\n") + "\r\n\r\n" + text
         }
-        return h.joined(separator: "\r\n") + "\r\n\r\n" + lines.joined(separator: "\r\n")
+
+        let boundary = "smail-" + UUID().uuidString
+        h.append("Content-Type: multipart/mixed; boundary=\"\(boundary)\"")
+        var parts: [String] = []
+        parts.append("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text)
+        for a in m.attachments {
+            let name = sanitizeHeader(a.filename).replacingOccurrences(of: "\"", with: "")
+            let mime = a.mimeType.range(of: "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$", options: .regularExpression) != nil
+                ? a.mimeType : "application/octet-stream"
+            let nameParam: String
+            if name.allSatisfy({ $0.isASCII }) {
+                nameParam = "filename=\"\(name)\""
+            } else {
+                // RFC 2231: filnavn med æøå o.l.
+                let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+                let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? "vedlegg"
+                nameParam = "filename*=UTF-8''\(encoded)"
+            }
+            parts.append("Content-Type: \(mime); name=\"\(encodeHeader(name))\"\r\n"
+                         + "Content-Disposition: attachment; \(nameParam)\r\n"
+                         + "Content-Transfer-Encoding: base64\r\n\r\n"
+                         + base64Lines(a.data))
+        }
+        let body = parts.map { "--\(boundary)\r\n" + $0 }.joined(separator: "\r\n") + "\r\n--\(boundary)--"
+        return h.joined(separator: "\r\n") + "\r\n\r\nDette er en e-post i flere deler (MIME).\r\n" + body
+    }
+
+    /// Base64 i linjer på 76 tegn, som e-poststandarden krever.
+    private static func base64Lines(_ data: Data) -> String {
+        data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
     }
 
     /// Hindrer "header injection" – at noen smugler inn ekstra hoder via linjeskift.

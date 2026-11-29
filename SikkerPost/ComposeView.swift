@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Skrive ny e-post: Send-knapp øverst, felt for mottakere og emne, og selve teksten under.
 struct ComposeView: View {
@@ -24,6 +25,14 @@ struct ComposeView: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canSend)
                 .help("Send (⌘↩)")
+
+                Button { store.draft.attachments += OutgoingAttachment.pick() } label: {
+                    Label("Legg ved", systemImage: "paperclip")
+                        .font(.system(size: 13))
+                        .foregroundColor(Theme.neutralText)
+                }
+                .buttonStyle(.plain)
+                .help("Legg ved filer (eller dra filer inn i vinduet)")
 
                 if sending { ProgressView().controlSize(.small) }
                 Spacer()
@@ -53,6 +62,12 @@ struct ComposeView: View {
                 TextField("", text: $store.draft.subject, prompt: Text("Legg til et emne"))
             }
 
+            if !store.draft.attachments.isEmpty {
+                AttachmentChips(files: $store.draft.attachments)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                Divider()
+            }
+
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .fixedSize(horizontal: false, vertical: true)
@@ -70,6 +85,15 @@ struct ComposeView: View {
         }
         .background(Theme.canvas)
         .frame(minWidth: 640, minHeight: 480)
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url, let file = try? OutgoingAttachment.from(url: url) else { return }
+                    DispatchQueue.main.async { store.draft.attachments.append(file) }
+                }
+            }
+            return true
+        }
     }
 
     private func send() async {

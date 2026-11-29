@@ -8,5 +8,8 @@
 	<!-- Eneste tillatelse: koble ut til e-postserveren. Ingen innkommende tilkoblinger. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- Vedlegg: appen kan bare lese filer du selv velger eller drar inn. -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
 </dict>
 </plist>

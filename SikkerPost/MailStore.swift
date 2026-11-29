@@ -77,6 +77,7 @@ final class MailStore: ObservableObject {
         var subject = ""
         var body = ""
         var inReplyTo: String?
+        var attachments: [OutgoingAttachment] = []
     }
 
     init() {
@@ -513,8 +514,13 @@ final class MailStore: ObservableObject {
              .map { MIME.address(from: String($0)) }
              .filter { !$0.isEmpty }
         }
+        let total = draft.attachments.reduce(0) { $0 + $1.data.count }
+        guard total <= OutgoingAttachment.maxTotalBytes else {
+            throw MailError.invalidInput("Vedleggene er for store (\(OutgoingAttachment.sizeText(total))). Til sammen kan de være opptil \(OutgoingAttachment.sizeText(OutgoingAttachment.maxTotalBytes)).")
+        }
         let msg = OutgoingMessage(to: list(draft.to), cc: list(draft.cc),
-                                  subject: draft.subject, body: draft.body, inReplyTo: draft.inReplyTo)
+                                  subject: draft.subject, body: draft.body, inReplyTo: draft.inReplyTo,
+                                  attachments: draft.attachments)
         try await SMTPClient.send(msg, account: account, password: try password())
         showCompose = false
         draft = OutgoingDraft()
