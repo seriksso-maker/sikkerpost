@@ -25,7 +25,7 @@ struct MailboxView: View {
                 HSplitView {
                     if showList {
                         MessageListPane()
-                            .frame(minWidth: 260, idealWidth: 320, maxWidth: reader ? 480 : .infinity)
+                            .frame(minWidth: 200, idealWidth: 230, maxWidth: reader ? 480 : .infinity)
                     }
                     if reader {
                         ReadingPane()
