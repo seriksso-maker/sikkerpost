@@ -493,6 +493,9 @@ final class MailStore: ObservableObject {
         header += "Emne: \(m.subject)\nTil: \(m.to)\n"
         if !m.cc.isEmpty { header += "Kopi: \(m.cc)\n" }
         d.body = header + "\n" + (m.plainText ?? HTMLText.strip(m.html ?? ""))
+        d.attachments = m.attachments.map {
+            OutgoingAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
+        }
         draft = d
         showCompose = true
     }

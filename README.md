@@ -54,7 +54,7 @@ Du trenger **Xcode** (gratis i App Store) og macOS 12 (Monterey) eller nyere.
 ## Begrensninger i denne versjonen
 
 - Kun én konto og bare innboksen (de 50 nyeste).
-- Vedlegg vises med navn, men kan ikke lagres eller sendes ennå.
+- Vedlegg kan sendes, og vedlegg i mottatt e-post kan lagres (klikk på vedlegget, eller «Lagre alle»). Vedlegg åpnes aldri automatisk, og lagrede filer får karantenemerke så macOS sjekker dem før de åpnes.
 - Sendt e-post lagres i «Sendt» automatisk hos Gmail, men ikke hos alle andre leverandører.
 - Ingen OAuth («Logg på med Google/Microsoft») ennå. Microsoft-kontoer kan derfor kreve ekstra oppsett.
 

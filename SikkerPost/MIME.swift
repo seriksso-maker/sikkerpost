@@ -61,6 +61,8 @@ enum MIME {
 
         let main = parts.first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
         var params: [String: String] = [:]
+        // RFC 2231-fortsettelser (filename*0*=…; filename*1*=…), brukt av Outlook og Gmail for lange navn.
+        var pieces: [String: [(index: Int, value: String, encoded: Bool)]] = [:]
         for p in parts.dropFirst() {
             guard let eq = p.firstIndex(of: "=") else { continue }
             var key = p[..<eq].trimmingCharacters(in: .whitespaces).lowercased()
@@ -68,16 +70,52 @@ enum MIME {
             if val.hasPrefix("\""), val.hasSuffix("\""), val.count >= 2 {
                 val = String(val.dropFirst().dropLast())
             }
+            let encoded = key.hasSuffix("*")
+            if encoded { key = String(key.dropLast()) }
+            if let star = key.firstIndex(of: "*"), let n = Int(key[key.index(after: star)...]) {
+                pieces[String(key[..<star]), default: []].append((n, val, encoded))
+                continue
+            }
             // RFC 2231: filename*=utf-8''navn%20med%20mellomrom
-            if key.hasSuffix("*") {
-                key = String(key.dropLast())
-                if let q = val.range(of: "''") {
-                    val = String(val[q.upperBound...]).removingPercentEncoding ?? val
-                }
+            if encoded, let q = val.range(of: "''") {
+                val = String(val[q.upperBound...]).removingPercentEncoding ?? val
             }
             params[key] = decodeEncodedWords(val)
         }
+        for (key, list) in pieces {
+            var bytes = Data()
+            var charset = "utf-8"
+            for (i, piece) in list.sorted(by: { $0.index < $1.index }).enumerated() {
+                var v = piece.value
+                if piece.encoded {
+                    if i == 0, let q = v.range(of: "'") {
+                        charset = String(v[..<q.lowerBound]).lowercased()
+                        if let q2 = v.range(of: "'", range: q.upperBound..<v.endIndex) { v = String(v[q2.upperBound...]) }
+                    }
+                    bytes += percentDecodedBytes(v)
+                } else {
+                    bytes += Data(v.utf8)
+                }
+            }
+            let text = decodeText(bytes, charset: charset.isEmpty ? "utf-8" : charset)
+            if params[key] == nil || !text.isEmpty { params[key] = decodeEncodedWords(text) }
+        }
         return (main, params)
+    }
+
+    private static func percentDecodedBytes(_ s: String) -> Data {
+        let bytes = Array(s.utf8)
+        var out = Data()
+        var i = 0
+        while i < bytes.count {
+            if bytes[i] == UInt8(ascii: "%"), i + 2 < bytes.count,
+               let b = UInt8(String(decoding: bytes[(i + 1)...(i + 2)], as: UTF8.self), radix: 16) {
+                out.append(b); i += 3
+            } else {
+                out.append(bytes[i]); i += 1
+            }
+        }
+        return out
     }
 
     // MARK: - Hel melding
@@ -150,8 +188,9 @@ enum MIME {
         } else if !isAttachment && type == "text/html" && result.html == nil {
             result.html = decodeText(decoded, charset: params["charset"])
         } else if filename != nil || isAttachment || type == "message/rfc822" {
-            result.attachments.append(Attachment(filename: filename ?? "vedlegg",
-                                                 mimeType: type, size: decoded.count))
+            let fallback = type == "message/rfc822" ? "e-post.eml" : "vedlegg"
+            result.attachments.append(Attachment(filename: filename ?? fallback,
+                                                 mimeType: type, data: decoded))
         }
     }
 
