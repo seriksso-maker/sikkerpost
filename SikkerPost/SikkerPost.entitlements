@@ -8,8 +8,9 @@
 	<!-- Eneste tillatelse: koble ut til e-postserveren. Ingen innkommende tilkoblinger. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
-	<!-- Vedlegg: appen kan bare lese filer du selv velger eller drar inn. -->
-	<key>com.apple.security.files.user-selected.read-only</key>
+	<!-- Vedlegg: appen kan bare lese og skrive filer og mapper du selv velger
+	     (i «Legg ved»- og «Lagre»-vinduene) eller drar inn. Ingen annen tilgang til filene dine. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 </dict>
 </plist>

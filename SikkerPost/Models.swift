@@ -87,10 +87,13 @@ struct MessageSummary: Identifiable, Hashable {
     var id: UInt32 { uid }
 }
 
-struct Attachment: Hashable {
+/// Et vedlegg i en mottatt e-post. Innholdet holdes bare i minnet til du velger å lagre det.
+struct Attachment: Identifiable, Hashable {
+    let id = UUID()
     let filename: String
     let mimeType: String
-    let size: Int
+    let data: Data
+    var size: Int { data.count }
 }
 
 struct MessageBody {
