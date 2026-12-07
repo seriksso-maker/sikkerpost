@@ -3,8 +3,8 @@ import Foundation
 
 /// Ser etter nye versjoner på GitHub og starter oppdateringen med ett klikk.
 ///
-/// Selve utbyttingen gjøres av hjelpeprogrammet «SikkerPostUpdater» inne i appen,
-/// fordi SikkerPost kjører i sandkassen og ikke kan endre seg selv.
+/// Selve utbyttingen gjøres av hjelpeprogrammet «MailPulseUpdater» inne i appen,
+/// fordi MailPulse kjører i sandkassen og ikke kan endre seg selv.
 @MainActor
 final class UpdateChecker: ObservableObject {
     static let versionURL = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/download/siste/versjon.txt")!
@@ -47,7 +47,7 @@ final class UpdateChecker: ObservableObject {
                 if manual { showUpdatePrompt = true }
             } else {
                 availableBuild = nil
-                if manual { message = "Du har nyeste versjon av SMail (\(currentVersionText))." }
+                if manual { message = "Du har nyeste versjon av MailPulse (\(currentVersionText))." }
             }
         } catch {
             if manual { message = "Kunne ikke se etter oppdateringer. Sjekk internettforbindelsen og prøv igjen." }
@@ -59,31 +59,34 @@ final class UpdateChecker: ObservableObject {
         launchHelper(extraArguments: [])
     }
 
-    // MARK: - Navnebytte fra SikkerPost til SMail
+    // MARK: - Navnebytte fra SikkerPost/SMail til MailPulse
+
+    /// Navnene appen har hatt før. Ligger den fortsatt under et av dem, tilbyr vi å gi den nytt navn.
+    static let oldAppNames = ["SMail.app", "SikkerPost.app"]
 
     @Published var showRenamePrompt = false
 
-    /// Ligger appen fortsatt som «SikkerPost.app» på disken (etter oppdatering fra en eldre versjon)?
+    /// Ligger appen fortsatt som «SMail.app» eller «SikkerPost.app» på disken (etter oppdatering fra en eldre versjon)?
     var needsRename: Bool {
         let url = Bundle.main.bundleURL
-        return url.lastPathComponent != "SMail.app"
+        return Self.oldAppNames.contains(url.lastPathComponent)
             && !url.path.contains("/AppTranslocation/")
-            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/SMailUpdater.app").path)
+            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/MailPulseUpdater.app").path)
     }
 
     func checkRename() {
         if needsRename { showRenamePrompt = true }
     }
 
-    /// Lar hjelpeprogrammet gi programfilen nytt navn (SMail.app) og starte appen på nytt.
+    /// Lar hjelpeprogrammet gi programfilen nytt navn (MailPulse.app) og starte appen på nytt.
     func finishRename() {
         launchHelper(extraArguments: ["--gi-nytt-navn"])
     }
 
     private func launchHelper(extraArguments: [String]) {
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SMailUpdater.app")
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/MailPulseUpdater.app")
         guard FileManager.default.fileExists(atPath: helper.path) else {
-            message = "Fant ikke oppdateringsprogrammet. Last ned SMail på nytt fra nedlastingssiden."
+            message = "Fant ikke oppdateringsprogrammet. Last ned MailPulse på nytt fra nedlastingssiden."
             return
         }
         let config = NSWorkspace.OpenConfiguration()

@@ -70,14 +70,14 @@ struct RootView: View {
             updater.checkRename()
             await updater.check(manual: false)
         }
-        .alert("Ny versjon av SMail", isPresented: $updater.showUpdatePrompt) {
+        .alert("Ny versjon av MailPulse", isPresented: $updater.showUpdatePrompt) {
             Button("Oppdater nå") { updater.installUpdate() }
             Button("Senere", role: .cancel) {}
         } message: {
-            Text("En ny versjon er klar. SMail lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
+            Text("En ny versjon er klar. MailPulse lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
         }
         .overlay(
-            Color.clear.alert("SikkerPost heter nå SMail", isPresented: $updater.showRenamePrompt) {
+            Color.clear.alert("SMail heter nå MailPulse", isPresented: $updater.showRenamePrompt) {
                 Button("Start på nytt nå") { updater.finishRename() }
                 Button("Senere", role: .cancel) {}
             } message: {

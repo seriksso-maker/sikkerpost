@@ -19,12 +19,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.steinar.sikkerpost
-        PRODUCT_NAME: SMail
-        MARKETING_VERSION: "1.8.0"
+        PRODUCT_NAME: MailPulse
+        MARKETING_VERSION: "1.9.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SMail
+        INFOPLIST_KEY_CFBundleDisplayName: MailPulse
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         CODE_SIGN_ENTITLEMENTS: SikkerPost/SikkerPost.entitlements
@@ -43,12 +43,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.steinar.sikkerpost.updater
-        PRODUCT_NAME: SMailUpdater
+        PRODUCT_NAME: MailPulseUpdater
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SMail Oppdatering
+        INFOPLIST_KEY_CFBundleDisplayName: MailPulse Oppdatering
         INFOPLIST_KEY_LSUIElement: YES
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
