@@ -1,4 +1,6 @@
-# SikkerPost – en sikker e-postapp for Mac
+# MailPulse – en sikker e-postapp for Mac
+
+> MailPulse het tidligere SMail, og før det SikkerPost. Koden og Xcode-prosjektet heter fortsatt `SikkerPost`, men appen du installerer heter **MailPulse**. Last ned siste versjon som `MailPulse.zip` fra [nedlastingssiden](https://github.com/seriksso-maker/sikkerpost/releases/tag/siste).
 
 Første versjon (MVP): legg til konto, se innboksen, les e-post, svar og skriv ny e-post.
 Fungerer med **Gmail**, iCloud, Fastmail, Outlook og andre som støtter IMAP/SMTP.
@@ -23,7 +25,7 @@ Fungerer med **Gmail**, iCloud, Fastmail, Outlook og andre som støtter IMAP/SMT
 Google tillater ikke vanlig passord i e-postapper. Bruk et **app-passord**:
 
 1. Slå på totrinnsbekreftelse: <https://myaccount.google.com/security>
-2. Lag et app-passord: <https://myaccount.google.com/apppasswords> (gi det navnet «SikkerPost»).
+2. Lag et app-passord: <https://myaccount.google.com/apppasswords> (gi det navnet «MailPulse»).
 3. Google viser 16 bokstaver, f.eks. `abcd efgh ijkl mnop`. Lim dem inn i feltet «App-passord» i appen (mellomrom fjernes automatisk).
 4. Velg «Gmail» som leverandør, skriv e-postadressen din og trykk **Koble til**.
 

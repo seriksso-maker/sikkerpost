@@ -40,11 +40,11 @@ jobs:
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGN_IDENTITY=- ${EXTRA:+"$EXTRA"} build
-      - name: Signer med fast SMail-sertifikat
+      - name: Signer med fast sertifikat
         env:
           P12: ${{ secrets.SMAIL_SIGNING_P12 }}
         run: |
-          # Samme sertifikat i hver versjon, så nøkkelringen kjenner igjen SMail etter oppdateringer
+          # Samme sertifikat i hver versjon, så nøkkelringen kjenner igjen MailPulse etter oppdateringer
           # og ikke spør om passordet hver gang. Uten hemmeligheten blir appen bare ad hoc-signert som før.
           if [ -z "$P12" ]; then echo "::warning::SMAIL_SIGNING_P12 mangler, bruker ad hoc-signering"; exit 0; fi
           KC="$RUNNER_TEMP/smail-signering.keychain-db"
@@ -57,8 +57,8 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" >/dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           ID=4F7976524E82DAC726180A56EB157D33C6C87570
-          APP=build/Build/Products/Release/SMail.app
-          HELPER="$APP/Contents/Helpers/SMailUpdater.app"
+          APP=build/Build/Products/Release/MailPulse.app
+          HELPER="$APP/Contents/Helpers/MailPulseUpdater.app"
           for B in "$HELPER" "$APP"; do
             codesign --force --sign "$ID" --keychain "$KC" \
               --preserve-metadata=identifier,entitlements,flags,runtime "$B"
@@ -67,15 +67,15 @@ jobs:
           codesign -d -r- "$APP" 2>&1 | grep -q "certificate root = H\"4f7976524e82dac726180a56eb157d33c6c87570\"" || { echo "Ikke signert med fast sertifikat"; exit 1; }
       - name: Sjekk appen
         run: |
-          APP=build/Build/Products/Release/SMail.app
-          lipo -info "$APP/Contents/MacOS/SMail"
-          lipo -info "$APP/Contents/Helpers/SMailUpdater.app/Contents/MacOS/SMailUpdater"
+          APP=build/Build/Products/Release/MailPulse.app
+          lipo -info "$APP/Contents/MacOS/MailPulse"
+          lipo -info "$APP/Contents/Helpers/MailPulseUpdater.app/Contents/MacOS/MailPulseUpdater"
           plutil -p "$APP/Contents/Info.plist" | grep -i "CFBundleVersion\|CFBundleIdentifier\|CFBundleName"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP"
           # Må være svakt lenket, ellers starter ikke appen på macOS 12–15.
-          if otool -L "$APP/Contents/MacOS/SMail" | grep -q FoundationModels; then
-            otool -l "$APP/Contents/MacOS/SMail" | grep -A2 LC_LOAD_WEAK_DYLIB | grep -q FoundationModels \
+          if otool -L "$APP/Contents/MacOS/MailPulse" | grep -q FoundationModels; then
+            otool -l "$APP/Contents/MacOS/MailPulse" | grep -A2 LC_LOAD_WEAK_DYLIB | grep -q FoundationModels \
               || { echo "FoundationModels er ikke svakt lenket"; exit 1; }
             echo "FoundationModels er svakt lenket (OK)"
           fi
@@ -84,16 +84,21 @@ jobs:
       - name: Pakk appen
         run: |
           cd build/Build/Products/Release
-          ditto -c -k --keepParent SMail.app SMail.zip
-          # For eldre versjoner (SikkerPost) som ser etter SikkerPost.zip med SikkerPost.app inni.
-          rm -rf legacy && mkdir legacy && ditto SMail.app legacy/SikkerPost.app
-          codesign --verify --deep --strict legacy/SikkerPost.app
-          ditto -c -k --keepParent legacy/SikkerPost.app SikkerPost.zip
+          ditto -c -k --keepParent MailPulse.app MailPulse.zip
+          # For eldre versjoner som oppdaterer seg selv: SMail ser etter SMail.zip med SMail.app inni,
+          # og SikkerPost etter SikkerPost.zip med SikkerPost.app. Samme app, bare annet mappenavn.
+          # Etter oppdateringen tilbyr appen selv å gi seg nytt navn til MailPulse.app.
+          rm -rf legacy && mkdir legacy
+          for OLD in SMail SikkerPost; do
+            ditto MailPulse.app "legacy/$OLD.app"
+            codesign --verify --deep --strict "legacy/$OLD.app"
+            ditto -c -k --keepParent "legacy/$OLD.app" "$OLD.zip"
+          done
           echo "${{ github.run_number }}" > versjon.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SMail-app
-          path: build/Build/Products/Release/SMail.zip
+          name: MailPulse-app
+          path: build/Build/Products/Release/MailPulse.zip
       - name: Publiser som nedlasting (Release)
         if: github.event_name == 'push'
         env:
@@ -101,8 +106,8 @@ jobs:
         run: |
           cd build/Build/Products/Release
           gh release delete siste --yes --cleanup-tag || true
-          gh release create siste SMail.zip SikkerPost.zip versjon.txt \
+          gh release create siste MailPulse.zip SMail.zip SikkerPost.zip versjon.txt \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease \
-            --title "SMail – siste versjon" \
-            --notes "Last ned SMail.zip, pakk ut og dra SMail.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel». (SikkerPost.zip er den samme appen, for eldre versjoner som oppdaterer seg selv.)"
+            --title "MailPulse – siste versjon" \
+            --notes "Last ned MailPulse.zip, pakk ut og dra MailPulse.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel». (SMail.zip og SikkerPost.zip er den samme appen, for eldre versjoner som oppdaterer seg selv.)"

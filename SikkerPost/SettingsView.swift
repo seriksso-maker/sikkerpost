@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// SMail → Innstillinger … (⌘,)
+/// MailPulse → Innstillinger … (⌘,)
 struct SettingsView: View {
     @EnvironmentObject var store: MailStore
     @AppStorage(Panels.folders) private var showFolders = true

@@ -133,7 +133,7 @@ enum SMTPClient {
             return h.joined(separator: "\r\n") + "\r\n\r\n" + text
         }
 
-        let boundary = "smail-" + UUID().uuidString
+        let boundary = "mailpulse-" + UUID().uuidString
         h.append("Content-Type: multipart/mixed; boundary=\"\(boundary)\"")
         var parts: [String] = []
         parts.append("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text)
