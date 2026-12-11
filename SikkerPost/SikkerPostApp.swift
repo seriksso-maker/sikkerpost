@@ -29,6 +29,7 @@ struct SikkerPostApp: App {
                 Divider()
             }
             CommandMenu("Post") {
+                Toggle("Vis som samtaler", isOn: $store.threadsEnabled)
                 Toggle("Åpne e-post i eget vindu", isOn: $store.openInWindow)
                 Toggle("Last ned bilder automatisk i all e-post", isOn: Binding(
                     get: { store.imagesAlwaysAll },

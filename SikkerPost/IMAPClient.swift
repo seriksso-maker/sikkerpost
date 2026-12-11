@@ -10,9 +10,12 @@ struct IMAPResponse {
 actor IMAPClient {
     private let conn: SecureConnection
     private var tagCounter = 0
+    /// Gmail har egne utvidelser (X-GM-THRID) som gir samtale-ID direkte.
+    let isGmail: Bool
 
-    private init(conn: SecureConnection) {
+    private init(conn: SecureConnection, isGmail: Bool) {
         self.conn = conn
+        self.isGmail = isGmail
     }
 
     static func connect(account: Account, password: String) async throws -> IMAPClient {
@@ -21,7 +24,8 @@ actor IMAPClient {
         }
         let conn = SecureConnection(host: account.imapHost, port: account.imapPort)
         conn.startTLS()
-        let client = IMAPClient(conn: conn)
+        let host = account.imapHost.lowercased()
+        let client = IMAPClient(conn: conn, isGmail: host.hasSuffix("gmail.com") || host.hasSuffix("googlemail.com"))
         try await client.readGreeting()
         try await client.login(username: account.username, password: password)
         return client
@@ -68,7 +72,7 @@ actor IMAPClient {
         let exists = try await select(mailbox, readOnly: true)
         guard exists > 0 else { return [] }
         let start = max(1, exists - count + 1)
-        let responses = try await command("FETCH \(start):\(exists) \(Self.summaryItems)")
+        let responses = try await command("FETCH \(start):\(exists) \(summaryItems)")
         return Self.parseSummaries(responses)
     }
 
@@ -78,12 +82,28 @@ actor IMAPClient {
         _ = try await select(mailbox, readOnly: true)
         var result: [MessageSummary] = []
         for chunk in Self.chunks(uids) {
-            result += Self.parseSummaries(try await command("UID FETCH \(chunk) \(Self.summaryItems)"))
+            result += Self.parseSummaries(try await command("UID FETCH \(chunk) \(summaryItems)"))
         }
         return result.sorted { $0.uid > $1.uid }
     }
 
-    private static let summaryItems = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.3000>)"
+    private var summaryItems: String {
+        "(UID FLAGS\(isGmail ? " X-GM-THRID" : "") BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING MESSAGE-ID IN-REPLY-TO REFERENCES)] BODY.PEEK[TEXT]<0.3000>)"
+    }
+
+    /// Alle e-poster i mappen som hører til samme Gmail-samtale.
+    func searchGmailThread(_ threadID: UInt64, in mailbox: String) async throws -> [UInt32] {
+        guard isGmail else { return [] }
+        _ = try await select(mailbox, readOnly: true)
+        let responses = try await command("UID SEARCH X-GM-THRID \(threadID)")
+        var uids: [UInt32] = []
+        for r in responses where r.text.uppercased().hasPrefix("* SEARCH") {
+            for part in r.text.dropFirst(8).split(separator: " ") {
+                if let n = UInt32(part) { uids.append(n) }
+            }
+        }
+        return uids
+    }
 
     private static func parseSummaries(_ responses: [IMAPResponse]) -> [MessageSummary] {
         var result: [MessageSummary] = []
@@ -109,6 +129,10 @@ actor IMAPClient {
                 contentType: MIME.header("content-type", in: headers) ?? "",
                 transferEncoding: MIME.header("content-transfer-encoding", in: headers) ?? "",
                 start: textData)
+            var thread: UInt64?
+            if let found = r.text.range(of: "X-GM-THRID ", options: .caseInsensitive) {
+                thread = UInt64(r.text[found.upperBound...].prefix { $0.isNumber })
+            }
             result.append(MessageSummary(uid: uid,
                                          from: from.isEmpty ? "(ukjent avsender)" : from,
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
@@ -116,7 +140,11 @@ actor IMAPClient {
                                          replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
                                          authResults: MIME.header("authentication-results", in: headers) ?? "",
                                          to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? ""),
-                                         preview: preview))
+                                         preview: preview,
+                                         messageID: MIME.header("message-id", in: headers) ?? "",
+                                         inReplyTo: MIME.header("in-reply-to", in: headers) ?? "",
+                                         references: MIME.header("references", in: headers) ?? "",
+                                         gmThreadID: thread))
         }
         return result.sorted { $0.uid > $1.uid }
     }
@@ -270,7 +298,8 @@ actor IMAPClient {
     /// `UID SEARCH CHARSET UTF-8 ...` der søkeordene sendes som literals ({n} + bytes).
     private func searchCommand(_ terms: [SearchTerm]) async throws -> [IMAPResponse] {
         let allowedKeys: Set<String> = ["ALL", "SEEN", "UNSEEN", "FLAGGED", "UNFLAGGED", "FROM", "TO",
-                                         "SUBJECT", "TEXT", "BEFORE", "SINCE"]
+                                         "SUBJECT", "TEXT", "BEFORE", "SINCE", "OR",
+                                         "HEADER MESSAGE-ID", "HEADER REFERENCES", "HEADER IN-REPLY-TO"]
         tagCounter += 1
         let tag = String(format: "A%04d", tagCounter)
         var pending = "\(tag) UID SEARCH CHARSET UTF-8"

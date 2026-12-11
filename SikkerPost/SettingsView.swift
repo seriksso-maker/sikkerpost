@@ -28,6 +28,7 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Vis e-post som samtaler (tråder)", isOn: $store.threadsEnabled)
                 Toggle("Åpne e-post i eget vindu ved klikk", isOn: $store.openInWindow)
                 Toggle("Last ned bilder automatisk i all e-post", isOn: Binding(
                     get: { store.imagesAlwaysAll },
