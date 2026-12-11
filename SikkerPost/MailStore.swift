@@ -26,7 +26,23 @@ final class MailStore: ObservableObject {
     }
     /// Antall uleste per mappe (nøkkel: mappens sti på serveren).
     @Published var unreadCounts: [String: Int] = [:]
-    @Published var messages: [MessageSummary] = []
+    @Published var messages: [MessageSummary] = [] {
+        didSet { threads = MessageThreads.build(messages) }
+    }
+    /// Samtalene i lista (bygges på nytt når lista endres).
+    private(set) var threads = MessageThreads.Result()
+    /// Vis e-post samlet i samtaler.
+    @Published var threadsEnabled: Bool = (UserDefaults.standard.object(forKey: "threads.v1") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(threadsEnabled, forKey: "threads.v1") }
+    }
+    /// «Alle innbokser»: innboksene til alle kontoene i én liste.
+    @Published var unified = false
+    /// Samtalen som vises i lesefeltet (eldste først), og hvilken av e-postene som er åpen.
+    @Published var conversation: [ConversationItem] = []
+    @Published var conversationFocus: String?
+    /// Løpenumre for e-post i «Alle innbokser» (nøkkel: «e-post|uid»). Holdes like mellom oppdateringer.
+    var unifiedKeys: [String: UInt32] = [:]
+    var nextUnifiedKey: UInt32 = 1
     /// E-posten som vises i lesefeltet. Når den endres, blir den også den eneste valgte.
     @Published var selectedUID: UInt32? {
         didSet {
@@ -78,6 +94,8 @@ final class MailStore: ObservableObject {
         var body = ""
         var inReplyTo: String?
         var attachments: [OutgoingAttachment] = []
+        /// Kontoen det sendes fra. nil = kontoen som vises.
+        var fromEmail: String?
     }
 
     init() {
@@ -156,6 +174,9 @@ final class MailStore: ObservableObject {
     }
 
     private func resetMailboxState() {
+        unified = false
+        conversation = []
+        conversationFocus = nil
         messages = []
         currentMessage = nil
         selectedUID = nil
@@ -206,6 +227,14 @@ final class MailStore: ObservableObject {
 
     func refresh() async {
         guard let account else { return }
+        if unified {
+            // Et AI-søk gjelder én konto, så da forlates «Alle innbokser».
+            if aiFilter == nil {
+                await refreshUnified()
+                return
+            }
+            unified = false
+        }
         isLoading = true
         defer { isLoading = false }
         do {
@@ -220,14 +249,18 @@ final class MailStore: ObservableObject {
                 if let same = list.first(where: { $0.path == selectedFolder.path }) { selectedFolder = same }
             }
             let folderPath = selectedFolder.path
-            let list: [MessageSummary]
+            var list: [MessageSummary]
             if let filter = aiFilter, filter.folder == folderPath {
                 list = try await client.fetchSummaries(mailbox: folderPath, uids: Array(filter.uids.sorted().suffix(500)))
             } else {
                 list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
             }
             guard self.account == account else { await client.logout(); return }
-            if selectedFolder.path == folderPath { messages = list }
+            for i in list.indices {
+                list[i].accountEmail = account.email
+                list[i].folderPath = folderPath
+            }
+            if selectedFolder.path == folderPath && !unified { messages = list }
             await updateUnreadCounts(using: client)
             // Fjern valg av e-poster som ikke lenger finnes.
             let present = Set(messages.map(\.uid))
@@ -246,7 +279,11 @@ final class MailStore: ObservableObject {
     }
 
     func select(folder: MailFolder) async {
-        guard folder != selectedFolder else { return }
+        guard folder != selectedFolder || unified else { return }
+        if unified {
+            unified = false
+            MessageWindows.closeAll()
+        }
         selectedFolder = folder
         aiFilter = nil
         messages = []
@@ -256,40 +293,79 @@ final class MailStore: ObservableObject {
     }
 
     func open(uid: UInt32) async {
-        guard let account else { return }
+        guard let loc = location(of: uid) else { return }
+        let (acc, path, serverUID) = loc
         isLoadingMessage = true
         currentMessage = nil
+        conversation = localConversation(for: uid)
+        conversationFocus = conversation.first { $0.listUID == uid }?.id
         defer { isLoadingMessage = false }
         do {
-            let client = try await IMAPClient.connect(account: account, password: try password())
-            let body = try await client.fetchMessage(uid: uid, mailbox: selectedFolder.path)
+            let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email))
+            var body = try await client.fetchMessage(uid: serverUID, mailbox: path)
             await client.logout()
             guard selectedUID == uid else { return }   // brukeren har valgt en annen melding imens
+            body.accountEmail = acc.email
             currentMessage = body
             if let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
                 messages[i].seen = true
-                markedRead(in: selectedFolder)
+                markedRead(email: acc.email, path: path)
             }
+            if let i = conversation.firstIndex(where: { $0.listUID == uid }) { conversation[i].summary.seen = true }
         } catch {
             errorMessage = error.localizedDescription
+            return
         }
+        guard threadsEnabled else { return }
+        // Hele samtalen regnes som lest når den åpnes, som i Gmail.
+        let unreadInThread = threadMembers(of: uid).filter { $0 != uid && message($0)?.seen == false }
+        if !unreadInThread.isEmpty { await setSeen(true, uids: unreadInThread) }
+        await extendConversation(for: uid)
     }
 
     /// Trekker én fra telleren for mappen når en ulest e-post åpnes.
-    private func markedRead(in folder: MailFolder) {
-        if let n = unreadCounts[folder.path] { unreadCounts[folder.path] = max(0, n - 1) }
-        if folder.kind == .inbox { inboxUnread = max(0, inboxUnread - 1) }
+    func markedRead(email: String, path: String) {
+        if email == account?.email {
+            if let n = unreadCounts[path] { unreadCounts[path] = max(0, n - 1) }
+            if folders.first(where: { $0.path == path })?.kind == .inbox || path.uppercased() == "INBOX" {
+                inboxUnread = max(0, inboxUnread - 1)
+            }
+        } else {
+            if let n = otherUnreadCounts[email]?[path] { otherUnreadCounts[email]?[path] = max(0, n - 1) }
+            if path.uppercased() == "INBOX" || folderCache[email]?.first(where: { $0.path == path })?.kind == .inbox,
+               let n = otherInboxUnread[email] {
+                otherInboxUnread[email] = max(0, n - 1)
+            }
+        }
+    }
+
+    /// Kontoen, mappen og UID-en på serveren for en e-post i lista.
+    func location(of uid: UInt32) -> (Account, String, UInt32)? {
+        if let m = message(uid) {
+            let email = m.accountEmail.isEmpty ? account?.email : m.accountEmail
+            guard let a = accounts.first(where: { $0.email == email }) ?? account else { return nil }
+            return (a, m.folderPath.isEmpty ? selectedFolder.path : m.folderPath, m.realUID)
+        }
+        guard !unified, let account else { return nil }
+        return (account, selectedFolder.path, uid)
+    }
+
+    func account(email: String) -> Account? {
+        accounts.first { $0.email == email }
     }
 
     /// Henter en hel e-post (til eget vindu). Markeres som lest.
     func fetchBody(uid: UInt32, folder: MailFolder) async throws -> MessageBody {
-        guard let account else { throw MailError.invalidInput("Ingen konto.") }
-        let client = try await IMAPClient.connect(account: account, password: try password())
-        let body = try await client.fetchMessage(uid: uid, mailbox: folder.path)
+        guard let current = account else { throw MailError.invalidInput("Ingen konto.") }
+        var (acc, path, serverUID) = (current, folder.path, uid)
+        if folder == selectedFolder, let loc = location(of: uid) { (acc, path, serverUID) = loc }
+        let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email))
+        var body = try await client.fetchMessage(uid: serverUID, mailbox: path)
         await client.logout()
+        body.accountEmail = acc.email
         if folder == selectedFolder, let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
             messages[i].seen = true
-            markedRead(in: folder)
+            markedRead(email: acc.email, path: path)
         }
         return body
     }
@@ -306,17 +382,51 @@ final class MailStore: ObservableObject {
         selectedUID = list[j].uid
     }
 
+    /// Radene i lista. Med samtalevisning er det én rad per samtale (den nyeste e-posten).
     var visibleMessages: [MessageSummary] {
-        var list = messages
-        if unreadOnly { list = list.filter { !$0.seen || $0.uid == selectedUID } }
         let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
-        if !q.isEmpty {
-            list = list.filter {
-                $0.from.lowercased().contains(q) || $0.subject.lowercased().contains(q) || $0.to.lowercased().contains(q)
-            }
+        func matches(_ m: MessageSummary) -> Bool {
+            q.isEmpty || m.from.lowercased().contains(q) || m.subject.lowercased().contains(q) || m.to.lowercased().contains(q)
         }
-        return list
+        guard threadsEnabled else {
+            var list = messages
+            if unreadOnly { list = list.filter { !$0.seen || $0.uid == selectedUID } }
+            return list.filter(matches)
+        }
+        var out: [MessageSummary] = []
+        for m in messages where (threads.rep[m.uid] ?? m.uid) == m.uid {
+            let members = (threads.members[m.uid] ?? [m.uid]).compactMap { message($0) }
+            if unreadOnly && !members.contains(where: { !$0.seen || $0.uid == selectedUID }) { continue }
+            if !q.isEmpty && !members.contains(where: matches) { continue }
+            out.append(m)
+        }
+        return out
     }
+
+    /// Alle e-postene i samme samtale som denne (i lista), nyeste først.
+    func threadMembers(of uid: UInt32) -> [UInt32] {
+        guard threadsEnabled else { return [uid] }
+        return threads.members[threads.rep[uid] ?? uid] ?? [uid]
+    }
+
+    /// Raden i lista som viser denne e-posten.
+    func rowUID(for uid: UInt32) -> UInt32 {
+        threadsEnabled ? (threads.rep[uid] ?? uid) : uid
+    }
+
+    /// Bytter ut hver e-post med hele samtalen den hører til (når samtalevisning er på).
+    func expandThreads(_ uids: [UInt32]) -> [UInt32] {
+        guard threadsEnabled else { return uids }
+        var seen = Set<UInt32>()
+        var out: [UInt32] = []
+        for u in uids {
+            for m in threadMembers(of: u) where seen.insert(m).inserted { out.append(m) }
+        }
+        return out
+    }
+
+    /// Overskriften over lista.
+    var listTitle: String { unified ? "Alle innbokser" : selectedFolder.displayName }
 
     /// I Sendt og Utkast er det mottakeren som er interessant, ikke deg selv.
     var showsRecipients: Bool {
@@ -336,6 +446,14 @@ final class MailStore: ObservableObject {
     @discardableResult
     func move(uid: UInt32, from source: MailFolder, to kind: MailFolder.Kind, missing: String? = nil) async -> Bool {
         guard let account else { return false }
+        if source == selectedFolder {
+            // Gjelder også «Alle innbokser», der hver e-post flyttes i sin egen konto.
+            if source.kind == .trash && kind == .trash {
+                errorMessage = "E-posten ligger allerede i «Slettede elementer». Den slettes for godt av Gmail etter 30 dager."
+                return false
+            }
+            return await move(uids: [uid], missing: missing ?? "Fant ikke mappen på serveren.") { self.folder(kind, for: $0) }
+        }
         guard let target = folder(kind) else {
             errorMessage = missing ?? "Fant ikke mappen på serveren."
             return false
@@ -481,6 +599,7 @@ final class MailStore: ObservableObject {
         d.subject = Self.prefixed(m.subject, with: "Re:", alternatives: ["re:", "sv:"])
         d.body = "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(Self.quote(m))"
         d.inReplyTo = m.messageID
+        d.fromEmail = m.accountEmail.isEmpty ? nil : m.accountEmail
         return d
     }
 
@@ -496,6 +615,7 @@ final class MailStore: ObservableObject {
         d.attachments = m.attachments.map {
             OutgoingAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
         }
+        d.fromEmail = m.accountEmail.isEmpty ? nil : m.accountEmail
         draft = d
         showCompose = true
     }
@@ -511,7 +631,7 @@ final class MailStore: ObservableObject {
     }
 
     func send() async throws {
-        guard let account else { return }
+        guard let account = draft.fromEmail.flatMap({ account(email: $0) }) ?? self.account else { return }
         func list(_ s: String) -> [String] {
             s.split(whereSeparator: { $0 == "," || $0 == ";" })
              .map { MIME.address(from: String($0)) }
@@ -524,7 +644,7 @@ final class MailStore: ObservableObject {
         let msg = OutgoingMessage(to: list(draft.to), cc: list(draft.cc),
                                   subject: draft.subject, body: draft.body, inReplyTo: draft.inReplyTo,
                                   attachments: draft.attachments)
-        try await SMTPClient.send(msg, account: account, password: try password())
+        try await SMTPClient.send(msg, account: account, password: try Keychain.password(for: account.email))
         showCompose = false
         draft = OutgoingDraft()
     }

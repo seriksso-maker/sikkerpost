@@ -39,7 +39,7 @@ struct MailboxView: View {
             }
             .background(Theme.canvas)
         }
-        .navigationTitle(store.selectedFolder.displayName)
+        .navigationTitle(store.listTitle)
         .background(KeyboardShortcuts())
         .onChange(of: store.selectedUID) { uid in
             if let uid, store.selection.count <= 1 { Task { await store.open(uid: uid) } }
@@ -275,6 +275,19 @@ struct FolderPane: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
+                    if store.accounts.count > 1 {
+                        FolderRow(icon: "tray.2", title: "Alle innbokser",
+                                  selected: store.unified && !store.unreadOnly,
+                                  count: store.allInboxesUnread) {
+                            Task { await store.showUnified() }
+                        }
+                        FolderRow(icon: "envelope.badge", title: "Alle uleste",
+                                  selected: store.unified && store.unreadOnly,
+                                  count: 0) {
+                            Task { await store.showUnified(unreadOnly: true) }
+                        }
+                        .padding(.bottom, 8)
+                    }
                     ForEach(store.accounts, id: \.email) { a in
                         accountSection(a)
                     }
@@ -357,7 +370,7 @@ struct FolderPane: View {
                     folderRow(f, in: a, depth: 0)
                     if f.kind == .inbox {
                         FolderRow(icon: "envelope.badge", title: "Uleste",
-                                  selected: active && store.selectedFolder.kind == .inbox && store.unreadOnly,
+                                  selected: active && !store.unified && store.selectedFolder.kind == .inbox && store.unreadOnly,
                                   count: 0) {
                             open(f, in: a, unreadOnly: true)
                         }
@@ -431,7 +444,7 @@ struct FolderPane: View {
         return FolderRow(icon: folder.icon,
                          title: title ?? folder.displayName,
                          depth: depth,
-                         selected: active && folder == store.selectedFolder
+                         selected: active && !store.unified && folder == store.selectedFolder
                             && !(folder.kind == .inbox && store.unreadOnly),
                          count: count(folder, in: a),
                          disclosure: disclosure,
@@ -573,14 +586,15 @@ struct MessageListPane: View {
     @EnvironmentObject var store: MailStore
 
     private var unreadInFolder: Int {
-        store.selectedFolder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[store.selectedFolder.path] ?? 0)
+        if store.unified { return store.allInboxesUnread }
+        return store.selectedFolder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[store.selectedFolder.path] ?? 0)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(store.selectedFolder.displayName)
+                    Text(store.listTitle)
                         .font(.system(size: 15, weight: .bold))
                         .lineLimit(1)
                     Text(unreadInFolder == 0 ? "Ingen uleste" : (unreadInFolder == 1 ? "1 ulest" : "\(unreadInFolder) uleste"))
@@ -588,6 +602,13 @@ struct MessageListPane: View {
                         .foregroundColor(Theme.neutralText)
                 }
                 Spacer()
+                Button { store.threadsEnabled.toggle() } label: {
+                    Image(systemName: store.threadsEnabled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+                        .font(.system(size: 13))
+                        .foregroundColor(store.threadsEnabled ? Theme.accent : Theme.neutralText)
+                }
+                .buttonStyle(.borderless)
+                .help(store.threadsEnabled ? "Vis hver e-post for seg" : "Samle e-post i samtaler")
                 Picker("", selection: $store.unreadOnly) {
                     Text("Alle").tag(false)
                     Text("Uleste").tag(true)
@@ -612,10 +633,14 @@ struct MessageListPane: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Theme.pane)
                             ForEach(group.messages) { msg in
-                                MessageRow(message: msg,
+                                let thread = store.threadMembers(of: msg.uid).compactMap { store.message($0) }
+                                MessageRow(message: ThreadRowInfo.combined(msg, thread),
                                            assessment: store.assessment(for: msg),
                                            showRecipient: store.showsRecipients,
-                                           selected: store.selection.contains(msg.uid))
+                                           selected: store.isRowSelected(msg.uid),
+                                           threadCount: thread.count,
+                                           people: ThreadRowInfo.people(thread, recipients: store.showsRecipients),
+                                           accountTag: store.unified ? store.account(email: msg.accountEmail)?.label : nil)
                                     .id(msg.uid)
                                     .onTapGesture(count: 2) {
                                         store.selection = [msg.uid]
@@ -643,14 +668,14 @@ struct MessageListPane: View {
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: store.selectedUID) { uid in
-                    if let uid { proxy.scrollTo(uid) }
+                    if let uid { proxy.scrollTo(store.rowUID(for: uid)) }
                 }
             }
             .overlay {
                 if store.isLoading && store.messages.isEmpty {
                     ProgressView("Henter post …")
                 } else if store.messages.isEmpty {
-                    Text("Ingen e-post i denne mappen").foregroundColor(.secondary)
+                    Text(store.unified ? "Ingen e-post i innboksene" : "Ingen e-post i denne mappen").foregroundColor(.secondary)
                 } else if store.visibleMessages.isEmpty {
                     Text("Ingen treff").foregroundColor(.secondary)
                 }
@@ -692,10 +717,17 @@ struct MessageRow: View {
     let assessment: SafetyAssessment
     var showRecipient = false
     var selected = false
+    /// Antall e-poster i samtalen (1 = ingen samtale).
+    var threadCount = 1
+    /// Navnene i samtalen («Ola, Kari, deg»). Tom = avsenderen.
+    var people = ""
+    /// Kontoen e-posten kom til (bare i «Alle innbokser»).
+    var accountTag: String? = nil
     @State private var hovering = false
 
     private var person: String {
-        showRecipient ? "Til: " + MIME.displayName(from: message.to) : MIME.displayName(from: message.from)
+        if !people.isEmpty { return people }
+        return showRecipient ? "Til: " + MIME.displayName(from: message.to) : MIME.displayName(from: message.from)
     }
 
     private var primary: Color { selected ? .white : .primary }
@@ -728,6 +760,14 @@ struct MessageRow: View {
                         .foregroundColor(primary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    if threadCount > 1 {
+                        Text("\(threadCount)")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(secondary)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Capsule().stroke(secondary.opacity(0.6), lineWidth: 1))
+                            .help("\(threadCount) e-poster i samtalen")
+                    }
                     Spacer(minLength: 4)
                     if message.flagged && !message.seen {
                         Image(systemName: "star.fill")
@@ -754,6 +794,16 @@ struct MessageRow: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let accountTag {
+                    HStack(spacing: 4) {
+                        Circle().fill(selected ? Color.white : Theme.avatarColor(for: accountTag)).frame(width: 6, height: 6)
+                        Text(accountTag)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.top, 1)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -789,6 +839,18 @@ struct ReadingPane: View {
         Group {
             if store.selection.count > 1 {
                 MultiSelectionView(uids: store.actionUIDs)
+            } else if store.threadsEnabled && store.conversation.count > 1 {
+                VStack(spacing: 0) {
+                    ConversationHeader()
+                    if store.isLoadingMessage {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let m = store.currentMessage {
+                        MessageDetailView(message: m, assessment: store.assessment(for: m), showSubject: false)
+                            .id(m.messageID + "\(store.selectedUID ?? 0)")
+                    } else {
+                        Spacer()
+                    }
+                }
             } else if store.isLoadingMessage {
                 ProgressView()
             } else if let m = store.currentMessage {
@@ -817,11 +879,15 @@ struct MessageDetailView: View {
     var windowUID: UInt32?
     var windowFolder: MailFolder?
     var closeWindow: (() -> Void)?
+    /// false når emnet allerede står over samtalen.
+    var showSubject = true
     @State private var plainTextOnly: Bool
 
     init(message: MessageBody, assessment: SafetyAssessment,
-         windowUID: UInt32? = nil, windowFolder: MailFolder? = nil, closeWindow: (() -> Void)? = nil) {
+         windowUID: UInt32? = nil, windowFolder: MailFolder? = nil, closeWindow: (() -> Void)? = nil,
+         showSubject: Bool = true) {
         self.message = message
+        self.showSubject = showSubject
         self.assessment = assessment
         self.windowUID = windowUID
         self.windowFolder = windowFolder
@@ -860,11 +926,13 @@ struct MessageDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
-                .font(.system(size: 19, weight: .semibold))
-                .textSelection(.enabled)
-                .lineLimit(3)
-                .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
+            if showSubject {
+                Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
+                    .font(.system(size: 19, weight: .semibold))
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+                    .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
+            }
 
             messageCard
                 .background(Theme.card)

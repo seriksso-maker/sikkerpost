@@ -7,16 +7,53 @@ extension MailStore {
     // MARK: - Valg
 
     /// E-postene en handling gjelder: alle valgte (i listerekkefølge), ellers den som vises.
+    /// Med samtalevisning gjelder handlingen hele samtalen.
     var actionUIDs: [UInt32] {
         if selection.count > 1 {
-            return visibleMessages.map(\.uid).filter { selection.contains($0) }
+            return expandThreads(visibleMessages.map(\.uid).filter { selection.contains($0) })
         }
-        return selectedUID.map { [$0] } ?? []
+        return expandThreads(selectedUID.map { [$0] } ?? [])
     }
 
     /// Høyreklikk eller dra på en rad: gjelder alle valgte hvis raden er blant dem, ellers bare raden.
     func targets(forRow uid: UInt32) -> [UInt32] {
-        selection.count > 1 && selection.contains(uid) ? actionUIDs : [uid]
+        selection.count > 1 && selection.contains(uid) ? actionUIDs : expandThreads([uid])
+    }
+
+    /// Er raden valgt? (Med samtaler: er en av e-postene i samtalen valgt?)
+    func isRowSelected(_ uid: UInt32) -> Bool {
+        if selection.contains(uid) { return true }
+        guard threadsEnabled, let sel = selectedUID, selection.count <= 1 else { return false }
+        return rowUID(for: sel) == uid
+    }
+
+    /// E-postene gruppert per konto og mappe, med UID-ene på serveren.
+    struct ServerGroup {
+        let account: Account
+        let folder: String
+        var serverUIDs: [UInt32]
+        var listUIDs: [UInt32]
+    }
+
+    func grouped(_ uids: [UInt32]) -> [ServerGroup] {
+        var groups: [ServerGroup] = []
+        for uid in uids {
+            guard let loc = location(of: uid) else { continue }
+            let (a, folder, serverUID) = loc
+            if let i = groups.firstIndex(where: { $0.account.email == a.email && $0.folder == folder }) {
+                groups[i].serverUIDs.append(serverUID)
+                groups[i].listUIDs.append(uid)
+            } else {
+                groups.append(ServerGroup(account: a, folder: folder, serverUIDs: [serverUID], listUIDs: [uid]))
+            }
+        }
+        return groups
+    }
+
+    /// Mappen av en bestemt type i en bestemt konto.
+    func folder(_ kind: MailFolder.Kind, for a: Account) -> MailFolder? {
+        let list = a.email == account?.email ? folders : (folderCache[a.email] ?? [])
+        return list.first { $0.kind == kind }
     }
 
     /// Klikk på en rad. ⌘ legger til/fjerner, ⇧ velger et område.
@@ -66,9 +103,15 @@ extension MailStore {
         let changed = uids.filter { message($0).map { $0.seen != seen } ?? false }
         guard !changed.isEmpty else { return }
         let folder = selectedFolder
-        let ok = await withClient { try await $0.setFlag("\\Seen", on: seen, uids: changed, in: folder.path) }
-        guard ok, folder == selectedFolder else { return }
-        for uid in changed {
+        let wasUnified = unified
+        var done: [UInt32] = []
+        for g in grouped(changed) {
+            if await withClient(g.account, { try await $0.setFlag("\\Seen", on: seen, uids: g.serverUIDs, in: g.folder) }) {
+                done += g.listUIDs
+            }
+        }
+        guard folder == selectedFolder, wasUnified == unified else { return }
+        for uid in done {
             if let i = messages.firstIndex(where: { $0.uid == uid }) { messages[i].seen = seen }
         }
     }
@@ -81,9 +124,15 @@ extension MailStore {
         let changed = uids.filter { message($0).map { $0.flagged != flagged } ?? false }
         guard !changed.isEmpty else { return }
         let folder = selectedFolder
-        let ok = await withClient { try await $0.setFlag("\\Flagged", on: flagged, uids: changed, in: folder.path) }
-        guard ok, folder == selectedFolder else { return }
-        for uid in changed {
+        let wasUnified = unified
+        var done: [UInt32] = []
+        for g in grouped(changed) {
+            if await withClient(g.account, { try await $0.setFlag("\\Flagged", on: flagged, uids: g.serverUIDs, in: g.folder) }) {
+                done += g.listUIDs
+            }
+        }
+        guard folder == selectedFolder, wasUnified == unified else { return }
+        for uid in done {
             if let i = messages.firstIndex(where: { $0.uid == uid }) { messages[i].flagged = flagged }
         }
     }
@@ -96,37 +145,43 @@ extension MailStore {
             errorMessage = "E-posten ligger allerede i «Slettede elementer». Den slettes for godt av Gmail etter 30 dager."
             return
         }
-        guard let trash = folder(.trash) else {
-            errorMessage = "Fant ingen mappe for slettede elementer på serveren."
-            return
-        }
-        await move(uids: uids, to: trash)
+        await move(uids: uids, missing: "Fant ingen mappe for slettede elementer på serveren.") { self.folder(.trash, for: $0) }
     }
 
     func archive(uids: [UInt32]) async {
-        guard let archive = folder(.archive) else {
-            errorMessage = "Fant ingen arkivmappe på serveren."
-            return
-        }
-        await move(uids: uids, to: archive)
+        await move(uids: uids, missing: "Fant ingen arkivmappe på serveren.") { self.folder(.archive, for: $0) }
     }
 
     func moveToJunk(uids: [UInt32]) async {
-        guard let junk = folder(.junk) else {
-            errorMessage = "Fant ingen søppelpost-mappe på serveren."
-            return
-        }
-        await move(uids: uids, to: junk)
+        await move(uids: uids, missing: "Fant ingen søppelpost-mappe på serveren.") { self.folder(.junk, for: $0) }
     }
 
-    /// Flytter e-poster fra mappen som vises nå, og velger neste e-post i lista.
+    /// Flytter e-poster fra mappen som vises nå til en bestemt mappe (bare én konto, ikke i «Alle innbokser»).
     func move(uids: [UInt32], to target: MailFolder) async {
-        guard !uids.isEmpty, target != selectedFolder else { return }
-        let source = selectedFolder
-        let ok = await withClient { try await $0.move(uids: uids, from: source.path, to: target.path) }
-        guard ok, source == selectedFolder else { return }
+        guard !unified, target != selectedFolder else { return }
+        await move(uids: uids, missing: "Fant ikke mappen.") { _ in target }
+    }
 
-        let removed = Set(uids)
+    /// Flytter e-poster fra lista. `target` gir mappen i hver konto (viktig i «Alle innbokser»).
+    /// Velger neste e-post i lista etterpå. Returnerer true hvis noe ble flyttet.
+    @discardableResult
+    func move(uids: [UInt32], missing: String, target: (Account) -> MailFolder?) async -> Bool {
+        guard !uids.isEmpty else { return false }
+        let source = selectedFolder
+        let wasUnified = unified
+        var removed = Set<UInt32>()
+        for g in grouped(uids) {
+            guard let t = target(g.account) else {
+                errorMessage = missing
+                continue
+            }
+            guard t.path != g.folder else { continue }
+            if await withClient(g.account, { try await $0.move(uids: g.serverUIDs, from: g.folder, to: t.path) }) {
+                removed.formUnion(g.listUIDs)
+            }
+        }
+        guard !removed.isEmpty, source == selectedFolder, wasUnified == unified else { return !removed.isEmpty }
+
         let list = visibleMessages.map(\.uid)
         let keepCurrent = selectedUID.map { !removed.contains($0) } ?? false
         var next: UInt32?
@@ -140,11 +195,12 @@ extension MailStore {
             currentMessage = nil
             selectedUID = next
         }
+        return true
     }
 
     /// E-poster dratt fra lista og sluppet på en mappe.
     func handleDrop(_ payload: String, on target: MailFolder) async {
-        guard let decoded = Self.decodeDrag(payload),
+        guard !unified, let decoded = Self.decodeDrag(payload),
               decoded.0 == selectedFolder.path, target != selectedFolder else { return }
         let uids = decoded.1
         if target.kind == .trash {
@@ -171,15 +227,31 @@ extension MailStore {
     @discardableResult
     func withClient(_ work: (IMAPClient) async throws -> Void) async -> Bool {
         guard let account else { return false }
+        return await withClient(account, work)
+    }
+
+    /// Som over, men for en bestemt konto (brukes i «Alle innbokser»).
+    @discardableResult
+    func withClient(_ account: Account, _ work: (IMAPClient) async throws -> Void) async -> Bool {
         do {
-            let client = try await IMAPClient.connect(account: account, password: try password())
+            let client = try await IMAPClient.connect(account: account, password: try Keychain.password(for: account.email))
             do {
                 try await work(client)
             } catch {
                 await client.logout()
                 throw error
             }
-            await updateUnreadCounts(using: client)
+            if account.email == self.account?.email {
+                await updateUnreadCounts(using: client)
+            } else {
+                var perFolder = otherUnreadCounts[account.email] ?? [:]
+                for f in folderCache[account.email] ?? [.inbox] {
+                    if let n = try? await client.unseenCount(f.path) { perFolder[f.path] = n }
+                }
+                otherUnreadCounts[account.email] = perFolder
+                let inbox = folderCache[account.email]?.first { $0.kind == .inbox }?.path ?? "INBOX"
+                if let n = perFolder[inbox] { otherInboxUnread[account.email] = n }
+            }
             await client.logout()
             return true
         } catch {

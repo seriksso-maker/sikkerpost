@@ -23,9 +23,11 @@ struct MessageContextMenu: View {
             }
             Divider()
         }
-        Menu("Flytt til") {
-            ForEach(store.folders.filter { $0 != store.selectedFolder }) { f in
-                Button(f.displayName) { Task { await store.move(uids: uids, to: f) } }
+        if !store.unified {
+            Menu("Flytt til") {
+                ForEach(store.folders.filter { $0 != store.selectedFolder }) { f in
+                    Button(f.displayName) { Task { await store.move(uids: uids, to: f) } }
+                }
             }
         }
         if store.folder(.archive) != nil && store.selectedFolder.kind != .archive {
@@ -59,8 +61,8 @@ struct MoveMenuButton: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 32, height: 32)
-        .disabled(uids.isEmpty)
-        .help("Flytt til en annen mappe (eller dra e-postene til mappen)")
+        .disabled(uids.isEmpty || store.unified)
+        .help(store.unified ? "Velg en konto for å flytte til andre mapper" : "Flytt til en annen mappe (eller dra e-postene til mappen)")
     }
 }
 

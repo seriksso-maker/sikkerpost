@@ -73,7 +73,8 @@ struct Provider: Identifiable, Hashable {
 }
 
 struct MessageSummary: Identifiable, Hashable {
-    let uid: UInt32
+    /// Nøkkelen i lista. Vanligvis UID-en på serveren; i «Alle innbokser» et eget løpenummer (se serverUID).
+    var uid: UInt32
     var from: String
     var subject: String
     var date: Date?
@@ -84,7 +85,18 @@ struct MessageSummary: Identifiable, Hashable {
     var to: String = ""
     /// Starten av teksten, vist i lista.
     var preview: String = ""
+    /// Kontoen og mappen e-posten ligger i (fylles ut av MailStore).
+    var accountEmail: String = ""
+    var folderPath: String = ""
+    /// UID-en på serveren når `uid` er et løpenummer (felles innboks). 0 = samme som `uid`.
+    var serverUID: UInt32 = 0
+    /// Til samtalevisning: Message-ID, In-Reply-To, References og Gmails tråd-ID.
+    var messageID: String = ""
+    var inReplyTo: String = ""
+    var references: String = ""
+    var gmThreadID: UInt64? = nil
     var id: UInt32 { uid }
+    var realUID: UInt32 { serverUID == 0 ? uid : serverUID }
 }
 
 /// Et vedlegg i en mottatt e-post. Innholdet holdes bare i minnet til du velger å lagre det.
@@ -108,6 +120,8 @@ struct MessageBody {
     var attachments: [Attachment]
     var replyTo: String = ""
     var authResults: String = ""
+    /// Kontoen e-posten ble hentet fra. Svar sendes fra denne kontoen.
+    var accountEmail: String = ""
 }
 
 /// En mappe på e-postserveren.

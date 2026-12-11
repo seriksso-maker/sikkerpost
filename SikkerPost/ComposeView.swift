@@ -46,10 +46,17 @@ struct ComposeView: View {
 
             if store.accounts.count > 1 {
                 FieldRow(label: "Fra") {
-                    Text(store.account?.email ?? "")
-                        .foregroundColor(Theme.neutralText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .help("Sendes fra kontoen som vises nå. Bytt konto øverst i sidepanelet.")
+                    Picker("", selection: Binding(
+                        get: { store.draft.fromEmail ?? store.account?.email ?? "" },
+                        set: { store.draft.fromEmail = $0 })) {
+                        ForEach(store.accounts, id: \.email) { a in
+                            Text(a.email).tag(a.email)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help("Kontoen e-posten sendes fra. Svar sendes fra kontoen e-posten kom til.")
                 }
             }
             FieldRow(label: "Til") {
