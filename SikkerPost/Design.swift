@@ -1,0 +1,214 @@
+import SwiftUI
+import AppKit
+
+/// De tre utseendene Steinar kan velge mellom (Innstillinger og Vis-menyen).
+enum AppDesign: String, CaseIterable, Identifiable {
+    /// Luftig, initialer i lista, ikonrad med tekst under ikonene.
+    case ren
+    /// Outlook-aktig: små rader, mange e-poster på skjermen, ikonrad med tekst ved siden av.
+    case tett
+    /// Som «Ren Mac», men alltid mørk, og ikonraden har bare ikoner.
+    case mork
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ren: return "Ren Mac"
+        case .tett: return "Tett og effektiv"
+        case .mork: return "Mørk modus"
+        }
+    }
+
+    static let key = "design.v1"
+    static let iconRowKey = "iconRow.v1"
+
+    static func from(_ raw: String) -> AppDesign { AppDesign(rawValue: raw) ?? .ren }
+
+    /// «Mørk modus» tvinger mørkt utseende. De andre følger innstillingen på Mac-en.
+    static func applyAppearance(_ raw: String) {
+        NSApp.appearance = from(raw) == .mork ? NSAppearance(named: .darkAqua) : nil
+    }
+}
+
+/// Valg av utseende og ikonrad. Brukes i Vis-menyen.
+struct DesignMenuItems: View {
+    @AppStorage(AppDesign.key) private var design = AppDesign.ren.rawValue
+    @AppStorage(AppDesign.iconRowKey) private var iconRow = true
+    var withShortcuts = false
+
+    var body: some View {
+        Picker("Utseende", selection: $design) {
+            ForEach(AppDesign.allCases) { d in Text(d.title).tag(d.rawValue) }
+        }
+        if withShortcuts {
+            Toggle("Vis ikonrad", isOn: $iconRow)
+                .keyboardShortcut("5", modifiers: [.command, .option])
+        } else {
+            Toggle("Vis ikonrad", isOn: $iconRow)
+        }
+    }
+}
+
+// MARK: - Ikonrad
+
+/// Raden med store knapper under søkefeltet. Kan skjules med knappen øverst til høyre, Vis-menyen (⌥⌘5) eller i Innstillinger.
+struct IconRow: View {
+    @EnvironmentObject var store: MailStore
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @AppStorage(AppDesign.iconRowKey) private var iconRow = true
+
+    var body: some View {
+        let style = AppDesign.from(designRaw)
+        let targets = store.actionUIDs
+        let none = targets.isEmpty
+        let noMessage = store.currentMessage == nil || store.selection.count > 1
+        let inJunk = store.selectedFolder.kind == .junk && !store.unified
+        HStack(spacing: style == .tett ? 1 : 2) {
+            IconRowItem(title: "Ny e-post", icon: "square.and.pencil", color: Theme.accent, style: style) { store.compose() }
+            IconRowItem(title: "Hent", icon: "arrow.clockwise", color: Theme.accent, style: style, disabled: store.isLoading) {
+                Task { await store.refresh() }
+            }
+            IconRowSeparator(style: style)
+            IconRowItem(title: "Svar", icon: "arrowshape.turn.up.left", color: Theme.accent, style: style, disabled: noMessage) { store.reply() }
+            IconRowItem(title: "Svar alle", icon: "arrowshape.turn.up.left.2", color: Theme.accent, style: style, disabled: noMessage) { store.replyAll() }
+            IconRowItem(title: "Videresend", icon: "arrowshape.turn.up.right", color: Theme.accent, style: style, disabled: noMessage) { store.forward() }
+            IconRowSeparator(style: style)
+            IconRowItem(title: "Arkiver", icon: "archivebox", color: Theme.folderColor(.archive), style: style,
+                        disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
+                Task { await store.archiveCurrent() }
+            }
+            IconRowItem(title: "Slett", icon: "trash", color: Theme.folderColor(.trash), style: style, disabled: none) {
+                Task { await store.deleteCurrent() }
+            }
+            if inJunk {
+                IconRowItem(title: "Ikke spam", icon: "tray.and.arrow.up", color: Theme.good, style: style, disabled: none) {
+                    Task { await store.notSpamCurrent() }
+                }
+            } else {
+                IconRowItem(title: "Søppelpost", icon: "xmark.bin", color: Theme.folderColor(.junk), style: style,
+                            disabled: none || !store.canMoveToJunk) {
+                    Task { await store.moveCurrentToJunk() }
+                }
+            }
+            IconRowItem(title: "Flytt", icon: "folder", color: Theme.folderColor(.other), style: style,
+                        disabled: none || store.unified) {
+                PopUpMenu.show(store.folders.filter { $0 != store.selectedFolder }.map { f in
+                    (f.displayName, { Task { await store.move(uids: targets, to: f) } })
+                })
+            }
+            IconRowSeparator(style: style)
+            IconRowItem(title: store.anyUnread(targets) || none ? "Lest" : "Ulest",
+                        icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
+                        color: Theme.neutralText, style: style, disabled: none) {
+                Task { await store.toggleSeen(uids: targets) }
+            }
+            IconRowItem(title: "Stjerne", icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
+                        color: Theme.folderColor(.flagged), style: style, disabled: none) {
+                Task { await store.toggleFlagged(uids: targets) }
+            }
+            IconRowItem(title: "Utsett", icon: "clock", color: Theme.folderColor(.sent), style: style, disabled: none) {
+                var items: [(String, () -> Void)] = LaterTimes.snoozeChoices().map { c in
+                    ("\(c.title) (\(LaterTimes.describe(c.date)))", { Task { await store.snooze(uids: targets, until: c.date) } })
+                }
+                items.append(("Velg dag og tid …", { store.snoozeRequest = SnoozeRequest(uids: targets) }))
+                PopUpMenu.show(items)
+            }
+            IconRowSeparator(style: style)
+            IconRowItem(title: "AI", icon: "sparkles", color: Theme.mint, style: style) { store.showAssistant = true }
+            Spacer(minLength: 8)
+            Button { iconRow = false } label: {
+                Text(style == .mork ? "Skjul" : "Skjul ikonraden")
+                    .font(.system(size: 11))
+                    .foregroundColor(Theme.neutralText)
+            }
+            .buttonStyle(.borderless)
+            .help("Skjul ikonraden (⌥⌘5). Vis den igjen med knappen øverst til høyre.")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, style == .ren ? 4 : 3)
+        .background(Theme.ribbonRow)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
+private struct IconRowSeparator: View {
+    let style: AppDesign
+    var body: some View {
+        Rectangle().fill(Theme.line)
+            .frame(width: 1, height: style == .ren ? 30 : 20)
+            .padding(.horizontal, 5)
+    }
+}
+
+/// Én knapp i ikonraden: tekst under (Ren Mac), tekst ved siden av (Tett) eller bare ikon (Mørk).
+struct IconRowItem: View {
+    let title: String
+    let icon: String
+    let color: Color
+    let style: AppDesign
+    var disabled = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .background(RoundedRectangle(cornerRadius: 7).fill(hovering && !disabled ? Theme.hover : Color.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .help(title)
+        .accessibilityLabel(title)
+        .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder private var label: some View {
+        let tint = disabled ? Theme.muted : color
+        let text = disabled ? Theme.muted : Color.primary
+        switch style {
+        case .ren:
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 16)).foregroundColor(tint).frame(height: 18)
+                Text(title).font(.system(size: 10.5)).foregroundColor(text).lineLimit(1)
+            }
+            .frame(minWidth: 56)
+            .padding(.horizontal, 4).padding(.vertical, 4)
+        case .tett:
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 13)).foregroundColor(tint)
+                Text(title).font(.system(size: 12)).foregroundColor(text).lineLimit(1)
+            }
+            .padding(.horizontal, 7).frame(height: 28)
+        case .mork:
+            Image(systemName: icon).font(.system(size: 15)).foregroundColor(tint)
+                .frame(width: 34, height: 30)
+        }
+    }
+}
+
+/// Liten AppKit-meny som åpnes der musa er (Flytt og Utsett i ikonraden).
+enum PopUpMenu {
+    private final class Target: NSObject {
+        let actions: [() -> Void]
+        init(_ actions: [() -> Void]) { self.actions = actions }
+        @objc func run(_ sender: NSMenuItem) { actions[sender.tag]() }
+    }
+
+    static func show(_ items: [(String, () -> Void)]) {
+        guard !items.isEmpty else { return }
+        let target = Target(items.map { $0.1 })
+        let menu = NSMenu()
+        for (i, item) in items.enumerated() {
+            let mi = NSMenuItem(title: item.0, action: #selector(Target.run(_:)), keyEquivalent: "")
+            mi.tag = i
+            mi.target = target
+            menu.addItem(mi)
+        }
+        // popUp venter til menyen lukkes, så target lever lenge nok.
+        withExtendedLifetime(target) {
+            _ = menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+    }
+}

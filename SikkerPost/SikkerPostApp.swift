@@ -28,6 +28,8 @@ struct SikkerPostApp: App {
             CommandGroup(before: .toolbar) {
                 PanelToggles(withShortcuts: true)
                 Divider()
+                DesignMenuItems(withShortcuts: true)
+                Divider()
             }
             CommandMenu("Post") {
                 Toggle("Vis som samtaler", isOn: $store.threadsEnabled)
@@ -59,6 +61,7 @@ struct SikkerPostApp: App {
 struct RootView: View {
     @EnvironmentObject var store: MailStore
     @EnvironmentObject var updater: UpdateChecker
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
 
     var body: some View {
         Group {
@@ -70,6 +73,8 @@ struct RootView: View {
         }
         .accentColor(Theme.accent)
         .tint(Theme.accent)
+        .onAppear { AppDesign.applyAppearance(designRaw) }
+        .onChange(of: designRaw) { AppDesign.applyAppearance($0) }
         .task {
             updater.checkRename()
             await updater.check(manual: false)

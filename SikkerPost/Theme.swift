@@ -21,6 +21,7 @@ enum Theme {
     static let neutralText = dynamic(light: 0x6B6B6B, dark: 0xA8A8A8)
     static let muted       = dynamic(light: 0xA3A3A3, dark: 0x707070)
     static let ribbon      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
+    static let ribbonRow   = dynamic(light: 0xFBFBFC, dark: 0x222224)
     static let pane        = dynamic(light: 0xF7F7F5, dark: 0x232323)
     static let canvas      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
     static let card        = dynamic(light: 0xFFFFFF, dark: 0x262626)

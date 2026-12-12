@@ -11,6 +11,7 @@ struct MailboxView: View {
     @AppStorage(Panels.folders) private var showFolders = true
     @AppStorage(Panels.list) private var showList = true
     @AppStorage(Panels.reader) private var showReader = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
 
     var body: some View {
         // Lista eller lesefeltet må alltid vises, ellers blir vinduet tomt.
@@ -22,6 +23,7 @@ struct MailboxView: View {
             }
             VStack(spacing: 0) {
                 TopBar()
+                if showIconRow { IconRow() }
                 HSplitView {
                     if showList {
                         MessageListPane()
@@ -109,6 +111,7 @@ struct TopBar: View {
     @EnvironmentObject var store: MailStore
     @FocusState private var searchFocused: Bool
     @AppStorage(Panels.contact) private var showContactPanel = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
 
     var body: some View {
         let targets = store.actionUIDs
@@ -189,8 +192,14 @@ struct TopBar: View {
                      help: showContactPanel ? "Skjul avsenderpanelet (⌥⌘4)" : "Vis avsenderpanelet (⌥⌘4)") {
                 showContactPanel.toggle()
             }
+            ToolIcon(icon: showIconRow ? "menubar.rectangle" : "rectangle",
+                     help: showIconRow ? "Skjul ikonraden (⌥⌘5)" : "Vis ikonraden (⌥⌘5)") {
+                showIconRow.toggle()
+            }
             Menu {
                 PanelToggles()
+                Divider()
+                DesignMenuItems()
             } label: {
                 Image(systemName: "rectangle.split.3x1")
                     .font(.system(size: 14))
@@ -757,35 +766,44 @@ struct MessageRow: View {
     /// Når en utsatt e-post kommer tilbake (vises i «Utsatt»).
     var snoozedUntil: Date? = nil
     @State private var hovering = false
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+
+    private var compact: Bool { AppDesign.from(designRaw) == .tett }
 
     private var person: String {
         if !people.isEmpty { return people }
         return showRecipient ? "Til: " + MIME.displayName(from: message.to) : MIME.displayName(from: message.from)
     }
 
-    private var primary: Color { selected ? .white : .primary }
-    private var secondary: Color { selected ? Color.white.opacity(0.85) : Theme.neutralText }
+    private var primary: Color { .primary }
+    private var secondary: Color { Theme.neutralText }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             // Venstre kolonne: blå prikk for ulest, ellers stjerne.
             ZStack {
                 if !message.seen {
-                    Circle().fill(selected ? Color.white : Theme.accent).frame(width: 9, height: 9)
+                    Circle().fill(Theme.accent).frame(width: 9, height: 9)
                 } else if message.flagged {
                     Image(systemName: "star.fill")
                         .font(.system(size: 10))
-                        .foregroundColor(selected ? .white : Theme.folderColor(.flagged))
+                        .foregroundColor(Theme.folderColor(.flagged))
                 }
             }
-            .frame(width: 14, height: 18)
+            .frame(width: 14, height: compact ? 16 : 18)
+            .padding(.top, compact ? 4 : 10)
 
-            VStack(alignment: .leading, spacing: 2) {
+            SenderAvatar(name: showRecipient ? MIME.displayName(from: message.to) : MIME.displayName(from: message.from),
+                         suspicious: assessment.level == .suspicious,
+                         size: compact ? 24 : 34)
+                .padding(.top, compact ? 1 : 2)
+
+            VStack(alignment: .leading, spacing: compact ? 1 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if assessment.level == .suspicious {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
-                            .foregroundColor(selected ? .white : Theme.warn)
+                            .foregroundColor(Theme.warn)
                             .help("Mistenkelig avsender")
                     }
                     Text(person)
@@ -805,7 +823,7 @@ struct MessageRow: View {
                     if message.flagged && !message.seen {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10))
-                            .foregroundColor(selected ? .white : Theme.folderColor(.flagged))
+                            .foregroundColor(Theme.folderColor(.flagged))
                     }
                     if let d = message.date {
                         Text(Self.format(d))
@@ -814,29 +832,40 @@ struct MessageRow: View {
                             .fixedSize()
                     }
                 }
-                Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
-                    .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
-                    .foregroundColor(primary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !message.preview.isEmpty {
-                    Text(message.preview)
+                if compact {
+                    (Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
+                        .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
+                        .foregroundColor(message.seen ? primary : Theme.accentText)
+                     + Text(message.preview.isEmpty ? "" : "   " + message.preview)
                         .font(.system(size: 11.5))
-                        .foregroundColor(secondary)
+                        .foregroundColor(secondary))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
+                        .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
+                        .foregroundColor(primary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if !message.preview.isEmpty {
+                        Text(message.preview)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 if let snoozedUntil {
                     Label("Tilbake \(LaterTimes.describe(snoozedUntil))", systemImage: "clock")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(selected ? .white : Theme.accent)
+                        .foregroundColor(Theme.accent)
                         .padding(.top, 1)
                 }
                 if let accountTag {
                     HStack(spacing: 4) {
-                        Circle().fill(selected ? Color.white : Theme.avatarColor(for: accountTag)).frame(width: 6, height: 6)
+                        Circle().fill(Theme.avatarColor(for: accountTag)).frame(width: 6, height: 6)
                         Text(accountTag)
                             .font(.system(size: 10.5))
                             .foregroundColor(secondary)
@@ -847,9 +876,12 @@ struct MessageRow: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 10)
+        .padding(.leading, compact ? 6 : 8).padding(.trailing, compact ? 12 : 14).padding(.vertical, compact ? 5 : 9)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .background(selected ? Theme.accent : (hovering ? Theme.hover : Theme.canvas))
+        .background(selected ? Theme.selection : (hovering ? Theme.hover : Theme.canvas))
+        .overlay(alignment: .leading) {
+            if selected { Rectangle().fill(Theme.accent).frame(width: 3) }
+        }
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.line).frame(height: 1)
         }
