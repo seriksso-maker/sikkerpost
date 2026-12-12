@@ -4,7 +4,7 @@ import SwiftUI
 struct SplashView: View {
     @State private var progress: CGFloat = 0.08
 
-    static let developer = "Steinar"
+    static let developer = "Grøtbekklia AS"
 
     static var versionText: String {
         let info = Bundle.main.infoDictionary
@@ -33,7 +33,7 @@ struct SplashView: View {
                     Text(Self.versionText)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.white)
-                    Text("Utviklet av \(Self.developer)")
+                    Text("Utviklet av: \(Self.developer)")
                         .font(.system(size: 12))
                         .foregroundColor(Color.white.opacity(0.75))
                 }
