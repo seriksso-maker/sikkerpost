@@ -5,13 +5,13 @@ import AppKit
 /// Alle farger har en lys og en mørk variant som følger Macens innstilling.
 enum Theme {
     // Lyst og luftig: hvitt arbeidsområde, varmt lysegrått sidepanel, blå og mintgrønn aksent.
-    static let accent      = dynamic(light: 0x2563EB, dark: 0x60A5FA)
-    static let accentSoft  = dynamic(light: 0xE8F1FD, dark: 0x1E3354)
-    static let accentText  = dynamic(light: 0x1D4ED8, dark: 0x9CC3FF)
+    static let accent = designed(light: 0x2563EB, dark: 0x60A5FA, skog: (0x15803D, 0x4ADE80), sand: (0xC2410C, 0xFB923C), natt: (0x6D28D9, 0xA78BFA))
+    static let accentSoft = designed(light: 0xE8F1FD, dark: 0x1E3354, skog: (0xE3F3E8, 0x173A24), sand: (0xFBEADB, 0x45301D), natt: (0xEDE7FB, 0x2E2450))
+    static let accentText = designed(light: 0x1D4ED8, dark: 0x9CC3FF, skog: (0x166534, 0x86EFAC), sand: (0x9A3412, 0xFDBA74), natt: (0x5B21B6, 0xC4B5FD))
     static let mint        = dynamic(light: 0x0F8A5F, dark: 0x4ADE9F)
     static let mintSoft    = dynamic(light: 0xE3F6EE, dark: 0x163A2C)
-    static let selection   = dynamic(light: 0xE3EDFB, dark: 0x263C5C)
-    static let hover       = dynamic(light: 0xF2F2F0, dark: 0x2C2C2C)
+    static let selection = designed(light: 0xE3EDFB, dark: 0x263C5C, skog: (0xDDF0E3, 0x1E4A2E), sand: (0xF6E3D0, 0x4A3322), natt: (0xE7E0FA, 0x342A5C))
+    static let hover = designed(light: 0xF2F2F0, dark: 0x2C2C2C, skog: (0xEEF3EF, 0x29312B), sand: (0xF3ECDF, 0x332E27), natt: (0xF1F0F7, 0x25252F))
     static let good        = dynamic(light: 0x15803D, dark: 0x4ADE80)
     static let warn        = dynamic(light: 0xC2410C, dark: 0xFB923C)
     static let warnSoft    = dynamic(light: 0xFFF5DB, dark: 0x3D3214)
@@ -21,11 +21,11 @@ enum Theme {
     static let neutralText = dynamic(light: 0x6B6B6B, dark: 0xA8A8A8)
     static let muted       = dynamic(light: 0xA3A3A3, dark: 0x707070)
     static let ribbon      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
-    static let ribbonRow   = dynamic(light: 0xFBFBFC, dark: 0x222224)
-    static let pane        = dynamic(light: 0xF7F7F5, dark: 0x232323)
-    static let canvas      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
-    static let card        = dynamic(light: 0xFFFFFF, dark: 0x262626)
-    static let line        = dynamic(light: 0xE7E7E4, dark: 0x383838)
+    static let ribbonRow = designed(light: 0xFBFBFC, dark: 0x222224, skog: (0xF7FAF8, 0x1F2622), sand: (0xFAF6EE, 0x26221D), natt: (0xFAF9FD, 0x1A1A22))
+    static let pane = designed(light: 0xF7F7F5, dark: 0x232323, skog: (0xF2F6F3, 0x1F2622), sand: (0xF6F1E7, 0x2A2620), natt: (0xF5F4FA, 0x1A1A22))
+    static let canvas = designed(light: 0xFFFFFF, dark: 0x1E1E1E, skog: (0xFFFFFF, 0x1B201D), sand: (0xFFFDF8, 0x221F1B), natt: (0xFFFFFF, 0x15151B))
+    static let card = designed(light: 0xFFFFFF, dark: 0x262626, skog: (0xFFFFFF, 0x232A25), sand: (0xFFFDF8, 0x2A2621), natt: (0xFFFFFF, 0x1E1E26))
+    static let line = designed(light: 0xE7E7E4, dark: 0x383838, skog: (0xDFE7E1, 0x34403A), sand: (0xE8DFCD, 0x423B32), natt: (0xE4E2EE, 0x2F2F3A))
     static let field       = dynamic(light: 0xFFFFFF, dark: 0x2A2A2A)
 
     /// Klare farger til navnebobler, valgt ut fra navnet så samme person alltid får samme farge.
@@ -48,6 +48,22 @@ enum Theme {
     static func avatarColor(for name: String) -> Color {
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         return Color(nsColor: NSColor(hex: avatarColors[sum % avatarColors.count]))
+    }
+
+    /// Farge som også følger utseendet brukeren har valgt (Skog, Sand og Natt har egne farger).
+    static func designed(light: UInt32, dark: UInt32,
+                         skog: (UInt32, UInt32), sand: (UInt32, UInt32), natt: (UInt32, UInt32)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let pair: (UInt32, UInt32)
+            switch AppDesign.current {
+            case .skog: pair = skog
+            case .sand: pair = sand
+            case .natt: pair = natt
+            default: pair = (light, dark)
+            }
+            return NSColor(hex: isDark ? pair.1 : pair.0)
+        })
     }
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {

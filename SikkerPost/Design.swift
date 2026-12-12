@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// De tre utseendene Steinar kan velge mellom (Innstillinger og Vis-menyen).
+/// Utseendene Steinar kan velge mellom (Innstillinger og Vis-menyen).
 enum AppDesign: String, CaseIterable, Identifiable {
     /// Luftig, initialer i lista, ikonrad med tekst under ikonene.
     case ren
@@ -9,6 +9,14 @@ enum AppDesign: String, CaseIterable, Identifiable {
     case tett
     /// Som «Ren Mac», men alltid mørk, og ikonraden har bare ikoner.
     case mork
+    /// Som før 1.13: ingen navnebobler, valgt e-post helt blå.
+    case klassisk
+    /// Grønn aksent og rolige grønngrå flater.
+    case skog
+    /// Varme, papiraktige farger med terrakotta-aksent.
+    case sand
+    /// Tett og alltid mørk, med fiolett aksent.
+    case natt
 
     var id: String { rawValue }
 
@@ -17,17 +25,40 @@ enum AppDesign: String, CaseIterable, Identifiable {
         case .ren: return "Ren Mac"
         case .tett: return "Tett og effektiv"
         case .mork: return "Mørk modus"
+        case .klassisk: return "Klassisk blå"
+        case .skog: return "Skog (grønn)"
+        case .sand: return "Sand (varm)"
+        case .natt: return "Natt kompakt"
         }
     }
+
+    enum IconStyle { case labelsBelow, labelsBeside, iconsOnly }
+
+    var iconStyle: IconStyle {
+        switch self {
+        case .ren, .skog, .sand, .klassisk: return .labelsBelow
+        case .tett: return .labelsBeside
+        case .mork, .natt: return .iconsOnly
+        }
+    }
+
+    /// Små rader med emne og forhåndsvisning på én linje.
+    var compact: Bool { self == .tett || self == .natt }
+    /// Navneboble i lista.
+    var showsAvatars: Bool { self != .klassisk }
+    /// Valgt rad helt farget med hvit tekst (ellers myk farge).
+    var solidSelection: Bool { self == .klassisk }
+    var forcedDark: Bool { self == .mork || self == .natt }
 
     static let key = "design.v1"
     static let iconRowKey = "iconRow.v1"
 
     static func from(_ raw: String) -> AppDesign { AppDesign(rawValue: raw) ?? .ren }
+    static var current: AppDesign { from(UserDefaults.standard.string(forKey: key) ?? "") }
 
-    /// «Mørk modus» tvinger mørkt utseende. De andre følger innstillingen på Mac-en.
+    /// «Mørk modus» og «Natt kompakt» tvinger mørkt utseende. De andre følger innstillingen på Mac-en.
     static func applyAppearance(_ raw: String) {
-        NSApp.appearance = from(raw) == .mork ? NSAppearance(named: .darkAqua) : nil
+        NSApp.appearance = from(raw).forcedDark ? NSAppearance(named: .darkAqua) : nil
     }
 }
 
@@ -59,12 +90,12 @@ struct IconRow: View {
     @AppStorage(AppDesign.iconRowKey) private var iconRow = true
 
     var body: some View {
-        let style = AppDesign.from(designRaw)
+        let style = AppDesign.from(designRaw).iconStyle
         let targets = store.actionUIDs
         let none = targets.isEmpty
         let noMessage = store.currentMessage == nil || store.selection.count > 1
         let inJunk = store.selectedFolder.kind == .junk && !store.unified
-        HStack(spacing: style == .tett ? 1 : 2) {
+        HStack(spacing: style == .labelsBeside ? 1 : 2) {
             IconRowItem(title: "Ny e-post", icon: "square.and.pencil", color: Theme.accent, style: style) { store.compose() }
             IconRowItem(title: "Hent", icon: "arrow.clockwise", color: Theme.accent, style: style, disabled: store.isLoading) {
                 Task { await store.refresh() }
@@ -121,7 +152,7 @@ struct IconRow: View {
             IconRowItem(title: "AI", icon: "sparkles", color: Theme.mint, style: style) { store.showAssistant = true }
             Spacer(minLength: 8)
             Button { iconRow = false } label: {
-                Text(style == .mork ? "Skjul" : "Skjul ikonraden")
+                Text(style == .iconsOnly ? "Skjul" : "Skjul ikonraden")
                     .font(.system(size: 11))
                     .foregroundColor(Theme.neutralText)
             }
@@ -129,17 +160,17 @@ struct IconRow: View {
             .help("Skjul ikonraden (⌥⌘5). Vis den igjen med knappen øverst til høyre.")
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, style == .ren ? 4 : 3)
+        .padding(.vertical, style == .labelsBelow ? 4 : 3)
         .background(Theme.ribbonRow)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
 
 private struct IconRowSeparator: View {
-    let style: AppDesign
+    let style: AppDesign.IconStyle
     var body: some View {
         Rectangle().fill(Theme.line)
-            .frame(width: 1, height: style == .ren ? 30 : 20)
+            .frame(width: 1, height: style == .labelsBelow ? 30 : 20)
             .padding(.horizontal, 5)
     }
 }
@@ -149,7 +180,7 @@ struct IconRowItem: View {
     let title: String
     let icon: String
     let color: Color
-    let style: AppDesign
+    let style: AppDesign.IconStyle
     var disabled = false
     let action: () -> Void
     @State private var hovering = false
@@ -171,20 +202,20 @@ struct IconRowItem: View {
         let tint = disabled ? Theme.muted : color
         let text = disabled ? Theme.muted : Color.primary
         switch style {
-        case .ren:
+        case .labelsBelow:
             VStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 16)).foregroundColor(tint).frame(height: 18)
                 Text(title).font(.system(size: 10.5)).foregroundColor(text).lineLimit(1)
             }
             .frame(minWidth: 56)
             .padding(.horizontal, 4).padding(.vertical, 4)
-        case .tett:
+        case .labelsBeside:
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 13)).foregroundColor(tint)
                 Text(title).font(.system(size: 12)).foregroundColor(text).lineLimit(1)
             }
             .padding(.horizontal, 7).frame(height: 28)
-        case .mork:
+        case .iconsOnly:
             Image(systemName: icon).font(.system(size: 15)).foregroundColor(tint)
                 .frame(width: 34, height: 30)
         }

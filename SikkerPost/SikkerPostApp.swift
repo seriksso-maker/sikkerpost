@@ -71,6 +71,7 @@ struct RootView: View {
                 MailboxView()
             }
         }
+        .id(designRaw)   // tegner alt på nytt med fargene til det nye utseendet
         .accentColor(Theme.accent)
         .tint(Theme.accent)
         .onAppear { AppDesign.applyAppearance(designRaw) }

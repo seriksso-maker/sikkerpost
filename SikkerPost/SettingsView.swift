@@ -35,7 +35,7 @@ struct SettingsView: View {
             } header: {
                 Text("Utseende").font(.headline)
             } footer: {
-                Text("«Ren Mac» og «Tett og effektiv» følger lys eller mørk modus på Mac-en. «Mørk modus» er alltid mørk.")
+                Text("«Mørk modus» og «Natt kompakt» er alltid mørke. De andre følger lys eller mørk modus på Mac-en.")
                     .font(.caption).foregroundColor(Theme.neutralText)
             }
 

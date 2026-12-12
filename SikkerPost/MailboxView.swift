@@ -768,22 +768,24 @@ struct MessageRow: View {
     @State private var hovering = false
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
 
-    private var compact: Bool { AppDesign.from(designRaw) == .tett }
+    private var design: AppDesign { AppDesign.from(designRaw) }
+    private var compact: Bool { design.compact }
+    private var solid: Bool { selected && design.solidSelection }
 
     private var person: String {
         if !people.isEmpty { return people }
         return showRecipient ? "Til: " + MIME.displayName(from: message.to) : MIME.displayName(from: message.from)
     }
 
-    private var primary: Color { .primary }
-    private var secondary: Color { Theme.neutralText }
+    private var primary: Color { solid ? .white : .primary }
+    private var secondary: Color { solid ? Color.white.opacity(0.85) : Theme.neutralText }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             // Venstre kolonne: blå prikk for ulest, ellers stjerne.
             ZStack {
                 if !message.seen {
-                    Circle().fill(Theme.accent).frame(width: 9, height: 9)
+                    Circle().fill(solid ? Color.white : Theme.accent).frame(width: 9, height: 9)
                 } else if message.flagged {
                     Image(systemName: "star.fill")
                         .font(.system(size: 10))
@@ -793,10 +795,12 @@ struct MessageRow: View {
             .frame(width: 14, height: compact ? 16 : 18)
             .padding(.top, compact ? 4 : 10)
 
-            SenderAvatar(name: showRecipient ? MIME.displayName(from: message.to) : MIME.displayName(from: message.from),
-                         suspicious: assessment.level == .suspicious,
-                         size: compact ? 24 : 34)
-                .padding(.top, compact ? 1 : 2)
+            if design.showsAvatars {
+                SenderAvatar(name: showRecipient ? MIME.displayName(from: message.to) : MIME.displayName(from: message.from),
+                             suspicious: assessment.level == .suspicious,
+                             size: compact ? 24 : 34)
+                    .padding(.top, compact ? 1 : 2)
+            }
 
             VStack(alignment: .leading, spacing: compact ? 1 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -835,7 +839,7 @@ struct MessageRow: View {
                 if compact {
                     (Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
                         .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
-                        .foregroundColor(message.seen ? primary : Theme.accentText)
+                        .foregroundColor(message.seen || solid ? primary : Theme.accentText)
                      + Text(message.preview.isEmpty ? "" : "   " + message.preview)
                         .font(.system(size: 11.5))
                         .foregroundColor(secondary))
@@ -878,9 +882,9 @@ struct MessageRow: View {
         }
         .padding(.leading, compact ? 6 : 8).padding(.trailing, compact ? 12 : 14).padding(.vertical, compact ? 5 : 9)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .background(selected ? Theme.selection : (hovering ? Theme.hover : Theme.canvas))
+        .background(solid ? Theme.accent : (selected ? Theme.selection : (hovering ? Theme.hover : Theme.canvas)))
         .overlay(alignment: .leading) {
-            if selected { Rectangle().fill(Theme.accent).frame(width: 3) }
+            if selected && !solid { Rectangle().fill(Theme.accent).frame(width: 3) }
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.line).frame(height: 1)
