@@ -71,27 +71,29 @@ enum AttachmentOpener {
 
     // MARK: Hurtigvisning
 
-    private final class Preview: NSObject, QLPreviewPanelDataSource {
-        let url: URL
-        init(_ url: URL) { self.url = url }
-        func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { 1 }
-        func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! { url as NSURL }
-    }
-    private static var current: Preview?
-
+    /// Viser vedlegget i et eget lite vindu med macOS sin Hurtigvisning (ingen annen app åpnes).
     @MainActor static func quickLook(_ a: Attachment) {
         do {
             let url = try tempFile(for: a)
-            let source = Preview(url)
-            current = source
-            guard let panel = QLPreviewPanel.shared() else { return }
-            panel.dataSource = source
-            panel.reloadData()
-            panel.makeKeyAndOrderFront(nil)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
+                                  styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                                  backing: .buffered, defer: false)
+            window.title = a.filename
+            window.isReleasedWhenClosed = false
+            if let view = QLPreviewView(frame: window.contentLayoutRect, style: .normal) {
+                view.autoresizingMask = [.width, .height]
+                view.previewItem = url as NSURL
+                window.contentView = view
+            }
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            openWindows.removeAll { !$0.isVisible }
+            openWindows.append(window)
         } catch {
             fail(error, a)
         }
     }
+    private static var openWindows: [NSWindow] = []
 
     @MainActor private static func fail(_ error: Error, _ a: Attachment) {
         let alert = NSAlert()
