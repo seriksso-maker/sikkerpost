@@ -31,8 +31,7 @@ extension MailStore {
         var d = makeReply(to: m, all: false)
         d.body = text + d.body
         d.attachments = attachments
-        draft = d
-        try await send()
+        try await queueSend(d)
     }
 }
 

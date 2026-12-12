@@ -6,6 +6,9 @@ struct ComposeView: View {
     @EnvironmentObject var store: MailStore
     @State private var sending = false
     @State private var error: String?
+    @State private var autosave: Task<Void, Never>?
+    @State private var confirmDiscard = false
+    @State private var pickTime = false
 
     private var canSend: Bool {
         !sending && !store.draft.to.trimmingCharacters(in: .whitespaces).isEmpty
@@ -24,7 +27,11 @@ struct ComposeView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canSend)
-                .help("Send (⌘↩)")
+                .help("Send (⌘↩). Du har noen sekunder på å angre.")
+
+                SendLaterMenu(onPick: { date in Task { await schedule(date) } },
+                              onCustom: { pickTime = true })
+                    .disabled(!canSend)
 
                 Button { store.draft.attachments += OutgoingAttachment.pick() } label: {
                     Label("Legg ved", systemImage: "paperclip")
@@ -36,8 +43,15 @@ struct ComposeView: View {
 
                 if sending { ProgressView().controlSize(.small) }
                 Spacer()
+                if let status = store.draftStatus {
+                    Text(status)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Theme.neutralText)
+                        .lineLimit(1)
+                        .help(status)
+                }
                 CheckLine(text: "Sendes kryptert", color: Theme.good)
-                Button("Forkast") { store.showCompose = false }
+                Button("Forkast") { discard() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -48,7 +62,11 @@ struct ComposeView: View {
                 FieldRow(label: "Fra") {
                     Picker("", selection: Binding(
                         get: { store.draft.fromEmail ?? store.account?.email ?? "" },
-                        set: { store.draft.fromEmail = $0 })) {
+                        set: { new in
+                            let old = store.draft.fromEmail ?? store.account?.email
+                            store.draft.fromEmail = new
+                            store.swapSignature(from: old, to: new)
+                        })) {
                         ForEach(store.accounts, id: \.email) { a in
                             Text(a.email).tag(a.email)
                         }
@@ -92,6 +110,30 @@ struct ComposeView: View {
         }
         .background(Theme.canvas)
         .frame(minWidth: 640, minHeight: 480)
+        .onChange(of: store.draft) { d in scheduleAutosave(d) }
+        .onDisappear { autosave?.cancel() }
+        .confirmationDialog("Vil du ta vare på utkastet?", isPresented: $confirmDiscard) {
+            Button("Lagre i Utkast") {
+                autosave?.cancel()
+                let d = store.draft
+                Task { await store.saveDraft(d) }
+                store.showCompose = false
+            }
+            Button("Slett utkastet", role: .destructive) {
+                autosave?.cancel()
+                let id = store.draft.id
+                Task { await store.deleteServerDraft(id) }
+                store.showCompose = false
+            }
+            Button("Fortsett å skrive", role: .cancel) {}
+        } message: {
+            Text("Lagrer du det, ligger det i Utkast-mappen og kan åpnes igjen derfra.")
+        }
+        .sheet(isPresented: $pickTime) {
+            LaterPickerSheet(title: "Send senere", actionTitle: "Planlegg") { date in
+                Task { await schedule(date) }
+            }
+        }
         .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
             for p in providers {
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -103,7 +145,42 @@ struct ComposeView: View {
         }
     }
 
+    /// Lagrer utkastet på serveren når du har tatt en liten pause i skrivingen.
+    private func scheduleAutosave(_ d: MailStore.OutgoingDraft) {
+        autosave?.cancel()
+        guard store.hasContent(d) else { return }
+        // Store vedlegg lastes opp sjeldnere.
+        let big = d.attachments.reduce(0) { $0 + $1.data.count } > 2_000_000
+        autosave = Task {
+            try? await Task.sleep(nanoseconds: big ? 30_000_000_000 : 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            await store.saveDraft(d)
+        }
+    }
+
+    private func discard() {
+        if store.hasContent(store.draft) || store.draftRefs[store.draft.id] != nil {
+            confirmDiscard = true
+        } else {
+            autosave?.cancel()
+            store.showCompose = false
+        }
+    }
+
+    private func schedule(_ date: Date) async {
+        autosave?.cancel()
+        sending = true
+        error = nil
+        defer { sending = false }
+        do {
+            try await store.scheduleSend(store.draft, at: date)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func send() async {
+        autosave?.cancel()
         sending = true
         error = nil
         defer { sending = false }

@@ -87,7 +87,9 @@ final class MailStore: ObservableObject {
     private var loadedKnownSenders = false
     private let fetchCount = 50
 
-    struct OutgoingDraft {
+    struct OutgoingDraft: Equatable {
+        /// Følger utkastet fra det åpnes til det sendes eller forkastes (også gjennom automatisk lagring).
+        var id = UUID()
         var to = ""
         var cc = ""
         var subject = ""
@@ -98,10 +100,36 @@ final class MailStore: ObservableObject {
         var fromEmail: String?
     }
 
+    /// Den ene utgaven av appens tilstand (brukes av varsler og når appen avsluttes).
+    static weak var shared: MailStore?
+
+    /// Utkast som er lagret på serveren (nøkkel: utkastets id).
+    var draftRefs: [UUID: DraftRef] = [:]
+    /// Lagring/sletting av utkast i kø, så de skjer i riktig rekkefølge.
+    var draftJobs: [UUID: Task<Void, Never>] = [:]
+    /// Utkast som er sendt eller forkastet og ikke skal lagres igjen.
+    var closedDrafts: Set<UUID> = []
+    /// «Utkast lagret kl. …» i skrivevinduet.
+    @Published var draftStatus: String?
+    /// E-post som venter i noen sekunder før den sendes (kan angres).
+    @Published var pendingSends: [PendingSend] = []
+    /// Kort beskjed nederst i vinduet («Sendt», «Utsatt til …»).
+    @Published var toast: String?
+    var toastTask: Task<Void, Never>?
+    /// Planlagte e-poster og utsatte e-poster (lagres mellom oppstarter, uten innholdet).
+    @Published var scheduled: [ScheduledSend] = ScheduledSend.load()
+    @Published var snoozes: [Snooze] = Snooze.load()
+    @Published var showScheduledList = false
+    @Published var snoozeRequest: SnoozeRequest?
+    let watcher = NewMailWatcher()
+    var backgroundStarted = false
+
     init() {
         let list = Account.loadAll()
         accounts = list
         account = Account.initialActive(in: list)
+        Self.shared = self
+        Task { @MainActor in self.startBackground() }
     }
 
     /// Tallet på app-ikonet: uleste i innboksen til alle kontoene.
@@ -123,6 +151,7 @@ final class MailStore: ObservableObject {
             accounts.append(account)
         }
         Account.saveAll(accounts)
+        watcher.sync(accounts: accounts)
         showAddAccount = false
         if self.account == account {
             await refresh()
@@ -158,6 +187,7 @@ final class MailStore: ObservableObject {
             Keychain.deletePassword(for: a.email)
             accounts.removeAll { $0.email == a.email }
             Account.saveAll(accounts)
+            watcher.sync(accounts: accounts)
         }
         resetMailboxState()
         MessageWindows.closeAll()
@@ -572,6 +602,8 @@ final class MailStore: ObservableObject {
 
     func compose() {
         draft = OutgoingDraft()
+        draft.body = signatureBlock(for: nil)
+        draftStatus = nil
         showCompose = true
     }
 
@@ -581,6 +613,7 @@ final class MailStore: ObservableObject {
     private func startReply(_ message: MessageBody?, all: Bool) {
         guard let m = message else { return }
         draft = makeReply(to: m, all: all)
+        draftStatus = nil
         showCompose = true
     }
 
@@ -597,9 +630,9 @@ final class MailStore: ObservableObject {
             d.cc = others.joined(separator: ", ")
         }
         d.subject = Self.prefixed(m.subject, with: "Re:", alternatives: ["re:", "sv:"])
-        d.body = "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(Self.quote(m))"
         d.inReplyTo = m.messageID
         d.fromEmail = m.accountEmail.isEmpty ? nil : m.accountEmail
+        d.body = signatureBlock(for: d.fromEmail) + "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(Self.quote(m))"
         return d
     }
 
@@ -611,12 +644,13 @@ final class MailStore: ObservableObject {
         if let date = m.date { header += "Dato: \(date.formatted(date: .long, time: .shortened))\n" }
         header += "Emne: \(m.subject)\nTil: \(m.to)\n"
         if !m.cc.isEmpty { header += "Kopi: \(m.cc)\n" }
-        d.body = header + "\n" + (m.plainText ?? HTMLText.strip(m.html ?? ""))
         d.attachments = m.attachments.map {
             OutgoingAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
         }
         d.fromEmail = m.accountEmail.isEmpty ? nil : m.accountEmail
+        d.body = signatureBlock(for: d.fromEmail) + header + "\n" + (m.plainText ?? HTMLText.strip(m.html ?? ""))
         draft = d
+        draftStatus = nil
         showCompose = true
     }
 
@@ -630,22 +664,36 @@ final class MailStore: ObservableObject {
             .components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
     }
 
+    /// Sender utkastet i skrivevinduet. Med «Angre sending» venter e-posten noen sekunder først.
     func send() async throws {
-        guard let account = draft.fromEmail.flatMap({ account(email: $0) }) ?? self.account else { return }
+        try await queueSend(draft)
+        showCompose = false
+        draft = OutgoingDraft()
+    }
+
+    /// Kontoen utkastet sendes fra.
+    func sendingAccount(for d: OutgoingDraft) -> Account? {
+        d.fromEmail.flatMap { account(email: $0) } ?? account
+    }
+
+    /// Gjør utkastet om til en e-post og sjekker mottakere og vedlegg.
+    func outgoing(from d: OutgoingDraft) throws -> OutgoingMessage {
         func list(_ s: String) -> [String] {
             s.split(whereSeparator: { $0 == "," || $0 == ";" })
              .map { MIME.address(from: String($0)) }
              .filter { !$0.isEmpty }
         }
-        let total = draft.attachments.reduce(0) { $0 + $1.data.count }
+        let total = d.attachments.reduce(0) { $0 + $1.data.count }
         guard total <= OutgoingAttachment.maxTotalBytes else {
             throw MailError.invalidInput("Vedleggene er for store (\(OutgoingAttachment.sizeText(total))). Til sammen kan de være opptil \(OutgoingAttachment.sizeText(OutgoingAttachment.maxTotalBytes)).")
         }
-        let msg = OutgoingMessage(to: list(draft.to), cc: list(draft.cc),
-                                  subject: draft.subject, body: draft.body, inReplyTo: draft.inReplyTo,
-                                  attachments: draft.attachments)
-        try await SMTPClient.send(msg, account: account, password: try Keychain.password(for: account.email))
-        showCompose = false
-        draft = OutgoingDraft()
+        let msg = OutgoingMessage(to: list(d.to), cc: list(d.cc),
+                                  subject: d.subject, body: d.body, inReplyTo: d.inReplyTo,
+                                  attachments: d.attachments)
+        guard !(msg.to + msg.cc).isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
+        for addr in msg.to + msg.cc where !SMTPClient.isSafeAddress(addr) {
+            throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")
+        }
+        return msg
     }
 }

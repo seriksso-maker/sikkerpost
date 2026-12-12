@@ -9,6 +9,8 @@ struct Account: Codable, Equatable {
     var imapPort: Int = 993          // Kun kryptert IMAP (implisitt TLS)
     var smtpHost: String
     var smtpPort: Int = 465          // 465 = implisitt TLS, 587 = STARTTLS (påkrevd)
+    /// Signaturen som settes inn nederst i nye e-poster fra denne kontoen.
+    var signature: String? = nil
 
     /// Den gamle nøkkelen fra da appen bare hadde én konto. Leses én gang og flyttes over.
     static let defaultsKey = "account.v1"
