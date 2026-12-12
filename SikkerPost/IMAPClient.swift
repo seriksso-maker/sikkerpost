@@ -162,6 +162,16 @@ actor IMAPClient {
         try await command("CREATE \(quote(path))")
     }
 
+    /// Gir en mappe nytt navn (begge navn kodet som modified UTF-7).
+    func renameFolder(_ path: String, to newPath: String) async throws {
+        try await command("RENAME \(quote(path)) \(quote(newPath))")
+    }
+
+    /// Sletter en mappe på serveren.
+    func deleteFolder(_ path: String) async throws {
+        try await command("DELETE \(quote(path))")
+    }
+
     /// Henter hele meldingen. Meldingen markeres samtidig som lest.
     func fetchMessage(uid: UInt32, mailbox: String = "INBOX") async throws -> MessageBody {
         _ = try await select(mailbox, readOnly: false)

@@ -18,8 +18,16 @@ struct MessageContextMenu: View {
         }
         Divider()
         if !many, let m = store.message(uids[0]) {
+            Button("Svar") { reply(m.uid) { store.reply() } }
+            Button("Svar alle") { reply(m.uid) { store.replyAll() } }
+            Button("Videresend") { reply(m.uid) { store.forward() } }
+            Divider()
             Button("Åpne i eget vindu") {
                 MessageWindows.open(uid: m.uid, subject: m.subject, folder: store.selectedFolder, store: store)
+            }
+            Button("Kopier avsenderens adresse") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(MIME.address(from: m.from), forType: .string)
             }
             Divider()
         }
@@ -42,6 +50,18 @@ struct MessageContextMenu: View {
         if store.selectedFolder.kind != .trash {
             Divider()
             Button("Slett") { Task { await store.delete(uids: uids) } }
+        }
+    }
+
+    /// Åpner e-posten (om den ikke alt er åpen) og starter svar/videresending.
+    private func reply(_ uid: UInt32, _ start: @escaping () -> Void) {
+        Task {
+            if store.selectedUID != uid || store.currentMessage == nil {
+                store.selection = [uid]
+                store.selectedUID = uid
+                await store.open(uid: uid)
+            }
+            start()
         }
     }
 }

@@ -525,6 +525,9 @@ struct FolderPane: View {
             open(folder, in: a)
         }
         .modifier(FolderDropTarget(folder: folder, enabled: active))
+        .contextMenu {
+            FolderContextMenu(folder: folder, active: active) { open(folder, in: a) }
+        }
     }
 
     private var optionsMenu: some View {
