@@ -22,12 +22,11 @@ struct MailboxView: View {
                     .frame(minWidth: 190, idealWidth: 230, maxWidth: 320)
             }
             VStack(spacing: 0) {
-                TopBar()
-                if showIconRow { IconRow() }
+                if showIconRow { IconRow() } else { TopBar() }
                 HSplitView {
                     if showList {
                         MessageListPane()
-                            .frame(minWidth: 200, idealWidth: 230, maxWidth: reader ? 480 : .infinity)
+                            .frame(minWidth: 300, idealWidth: 360, maxWidth: reader ? 480 : .infinity)
                     }
                     if reader {
                         ReadingPane()
@@ -128,27 +127,6 @@ struct TopBar: View {
                 .padding(.trailing, 8)
             }
 
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundColor(Theme.neutralText)
-                TextField("Søk i mappen – trykk ↩ for å søke på serveren", text: $store.searchText)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                    .onSubmit { Task { await store.serverSearch(store.searchText) } }
-                if !store.searchText.isEmpty {
-                    Button { store.searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .font(.system(size: 13.5))
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .frame(minWidth: 200, idealWidth: 340, maxWidth: 420)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.pane))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(searchFocused ? Theme.accent : Theme.line, lineWidth: searchFocused ? 1.5 : 1))
-            .background(Button("") { searchFocused = true }.keyboardShortcut("f").opacity(0))
-            .help("Skriv for å filtrere lista. Trykk ↩ for å søke i hele mappen på serveren.")
-
             if store.isLoading { ProgressView().controlSize(.small).padding(.leading, 6) }
 
             Spacer(minLength: 12)
@@ -197,6 +175,53 @@ struct TopBar: View {
                 }
                 .help("AI-assistent (⌘K)")
             }
+            WindowPanelButtons()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(blue ? Color(nsColor: NSColor(hex: 0x0F6CBD)) : Theme.canvas)
+        .environment(\.colorScheme, blue ? .dark : colorScheme)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: blue ? 0 : 1) }
+    }
+}
+
+/// Søkefeltet i lista, til høyre for mappenavnet. ⌘F hopper hit.
+struct ListSearchField: View {
+    @EnvironmentObject var store: MailStore
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5))
+                .foregroundColor(Theme.neutralText)
+            TextField("Søk", text: $store.searchText)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onSubmit { Task { await store.serverSearch(store.searchText) } }
+            if !store.searchText.isEmpty {
+                Button { store.searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .font(.system(size: 12.5))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .frame(minWidth: 90, maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(focused ? Theme.accent : Theme.line, lineWidth: focused ? 1.5 : 1))
+        .background(Button("") { focused = true }.keyboardShortcut("f").opacity(0))
+        .help("Skriv for å filtrere lista. Trykk ↩ for å søke i hele mappen på serveren.")
+    }
+}
+
+/// Avsenderpanel, ikonrad av/på og panelmeny – øverst til høyre i vinduet.
+struct WindowPanelButtons: View {
+    @AppStorage(Panels.contact) private var showContactPanel = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
+
+    var body: some View {
+        HStack(spacing: 2) {
             ToolIcon(icon: showContactPanel ? "person.crop.circle.fill" : "person.crop.circle",
                      help: showContactPanel ? "Skjul avsenderpanelet (⌥⌘4)" : "Vis avsenderpanelet (⌥⌘4)") {
                 showContactPanel.toggle()
@@ -219,10 +244,6 @@ struct TopBar: View {
             .frame(width: 32, height: 32)
             .help("Velg hvilke paneler som vises")
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(blue ? Color(nsColor: NSColor(hex: 0x0F6CBD)) : Theme.canvas)
-        .environment(\.colorScheme, blue ? .dark : colorScheme)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: blue ? 0 : 1) }
     }
 }
 
@@ -650,7 +671,8 @@ struct MessageListPane: View {
                         .font(.system(size: 11))
                         .foregroundColor(Theme.neutralText)
                 }
-                Spacer()
+                .layoutPriority(1)
+                ListSearchField()
                 Button { store.threadsEnabled.toggle() } label: {
                     Image(systemName: store.threadsEnabled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                         .font(.system(size: 13))

@@ -92,42 +92,44 @@ struct DesignMenuItems: View {
 struct IconRow: View {
     @EnvironmentObject var store: MailStore
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
-    @AppStorage(AppDesign.iconRowKey) private var iconRow = true
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let style = AppDesign.from(designRaw).iconStyle
+        let blue = AppDesign.from(designRaw).blueTopBar
+        let c: (Color) -> Color = { blue ? .white : $0 }
         let targets = store.actionUIDs
         let none = targets.isEmpty
         let noMessage = store.currentMessage == nil || store.selection.count > 1
         let inJunk = store.selectedFolder.kind == .junk && !store.unified
         HStack(spacing: style == .labelsBeside ? 1 : 2) {
-            IconRowItem(title: "Ny e-post", icon: "square.and.pencil", color: Theme.accent, style: style) { store.compose() }
-            IconRowItem(title: "Hent", icon: "arrow.clockwise", color: Theme.accent, style: style, disabled: store.isLoading) {
+            IconRowItem(title: "Ny e-post", icon: "square.and.pencil", color: c(Theme.accent), style: style) { store.compose() }
+            IconRowItem(title: "Hent", icon: "arrow.clockwise", color: c(Theme.accent), style: style, disabled: store.isLoading) {
                 Task { await store.refresh() }
             }
             IconRowSeparator(style: style)
-            IconRowItem(title: "Svar", icon: "arrowshape.turn.up.left", color: Theme.accent, style: style, disabled: noMessage) { store.reply() }
-            IconRowItem(title: "Svar alle", icon: "arrowshape.turn.up.left.2", color: Theme.accent, style: style, disabled: noMessage) { store.replyAll() }
-            IconRowItem(title: "Videresend", icon: "arrowshape.turn.up.right", color: Theme.accent, style: style, disabled: noMessage) { store.forward() }
+            IconRowItem(title: "Svar", icon: "arrowshape.turn.up.left", color: c(Theme.accent), style: style, disabled: noMessage) { store.reply() }
+            IconRowItem(title: "Svar alle", icon: "arrowshape.turn.up.left.2", color: c(Theme.accent), style: style, disabled: noMessage) { store.replyAll() }
+            IconRowItem(title: "Videresend", icon: "arrowshape.turn.up.right", color: c(Theme.accent), style: style, disabled: noMessage) { store.forward() }
             IconRowSeparator(style: style)
-            IconRowItem(title: "Arkiver", icon: "archivebox", color: Theme.folderColor(.archive), style: style,
+            IconRowItem(title: "Arkiver", icon: "archivebox", color: c(Theme.folderColor(.archive)), style: style,
                         disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
                 Task { await store.archiveCurrent() }
             }
-            IconRowItem(title: "Slett", icon: "trash", color: Theme.folderColor(.trash), style: style, disabled: none) {
+            IconRowItem(title: "Slett", icon: "trash", color: c(Theme.folderColor(.trash)), style: style, disabled: none) {
                 Task { await store.deleteCurrent() }
             }
             if inJunk {
-                IconRowItem(title: "Ikke spam", icon: "tray.and.arrow.up", color: Theme.good, style: style, disabled: none) {
+                IconRowItem(title: "Ikke spam", icon: "tray.and.arrow.up", color: c(Theme.good), style: style, disabled: none) {
                     Task { await store.notSpamCurrent() }
                 }
             } else {
-                IconRowItem(title: "Søppelpost", icon: "xmark.bin", color: Theme.folderColor(.junk), style: style,
+                IconRowItem(title: "Søppelpost", icon: "xmark.bin", color: c(Theme.folderColor(.junk)), style: style,
                             disabled: none || !store.canMoveToJunk) {
                     Task { await store.moveCurrentToJunk() }
                 }
             }
-            IconRowItem(title: "Flytt", icon: "folder", color: Theme.folderColor(.other), style: style,
+            IconRowItem(title: "Flytt", icon: "folder", color: c(Theme.folderColor(.other)), style: style,
                         disabled: none || store.unified) {
                 let items: [(String, () -> Void)] = store.folders.filter { $0 != store.selectedFolder }.map { f in
                     let run: () -> Void = { _ = Task { await store.move(uids: targets, to: f) } }
@@ -138,14 +140,14 @@ struct IconRow: View {
             IconRowSeparator(style: style)
             IconRowItem(title: store.anyUnread(targets) || none ? "Lest" : "Ulest",
                         icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
-                        color: Theme.neutralText, style: style, disabled: none) {
+                        color: c(Theme.neutralText), style: style, disabled: none) {
                 Task { await store.toggleSeen(uids: targets) }
             }
             IconRowItem(title: "Stjerne", icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
-                        color: Theme.folderColor(.flagged), style: style, disabled: none) {
+                        color: c(Theme.folderColor(.flagged)), style: style, disabled: none) {
                 Task { await store.toggleFlagged(uids: targets) }
             }
-            IconRowItem(title: "Utsett", icon: "clock", color: Theme.folderColor(.sent), style: style, disabled: none) {
+            IconRowItem(title: "Utsett", icon: "clock", color: c(Theme.folderColor(.sent)), style: style, disabled: none) {
                 var items: [(String, () -> Void)] = LaterTimes.snoozeChoices().map { c in
                     let run: () -> Void = { _ = Task { await store.snooze(uids: targets, until: c.date) } }
                     return ("\(c.title) (\(LaterTimes.describe(c.date)))", run)
@@ -154,20 +156,16 @@ struct IconRow: View {
                 PopUpMenu.show(items)
             }
             IconRowSeparator(style: style)
-            IconRowItem(title: "AI", icon: "sparkles", color: Theme.mint, style: style) { store.showAssistant = true }
+            IconRowItem(title: "AI", icon: "sparkles", color: c(Theme.mint), style: style) { store.showAssistant = true }
             Spacer(minLength: 8)
-            Button { iconRow = false } label: {
-                Text(style == .iconsOnly ? "Skjul" : "Skjul ikonraden")
-                    .font(.system(size: 11))
-                    .foregroundColor(Theme.neutralText)
-            }
-            .buttonStyle(.borderless)
-            .help("Skjul ikonraden (⌥⌘5). Vis den igjen med knappen øverst til høyre.")
+            if store.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
+            WindowPanelButtons()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, style == .labelsBelow ? 4 : 3)
-        .background(Theme.ribbonRow)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .background(blue ? Color(nsColor: NSColor(hex: 0x0F6CBD)) : Theme.ribbonRow)
+        .environment(\.colorScheme, blue ? .dark : colorScheme)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: blue ? 0 : 1) }
     }
 }
 
