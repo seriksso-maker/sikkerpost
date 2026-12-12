@@ -14,7 +14,7 @@ extension MailStore {
     /// Merker alle uleste e-poster i mappen som lest.
     func markAllRead(in folder: MailFolder) async {
         let ok = await withClient { client in
-            let unseen = try await client.searchUIDs(folder.path, terms: [SearchTerm(key: "UNSEEN")])
+            let unseen = try await client.searchUIDs(folder.path, terms: [IMAPClient.SearchTerm(key: "UNSEEN")])
             try await client.setFlag("\\Seen", on: true, uids: unseen, in: folder.path)
         }
         if ok, !unified, folder == selectedFolder {
