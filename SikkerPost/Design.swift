@@ -93,9 +93,11 @@ struct IconRow: View {
             }
             IconRowItem(title: "Flytt", icon: "folder", color: Theme.folderColor(.other), style: style,
                         disabled: none || store.unified) {
-                PopUpMenu.show(store.folders.filter { $0 != store.selectedFolder }.map { f in
-                    (f.displayName, { Task { await store.move(uids: targets, to: f) } })
-                })
+                let items: [(String, () -> Void)] = store.folders.filter { $0 != store.selectedFolder }.map { f in
+                    let run: () -> Void = { _ = Task { await store.move(uids: targets, to: f) } }
+                    return (f.displayName, run)
+                }
+                PopUpMenu.show(items)
             }
             IconRowSeparator(style: style)
             IconRowItem(title: store.anyUnread(targets) || none ? "Lest" : "Ulest",
@@ -109,7 +111,8 @@ struct IconRow: View {
             }
             IconRowItem(title: "Utsett", icon: "clock", color: Theme.folderColor(.sent), style: style, disabled: none) {
                 var items: [(String, () -> Void)] = LaterTimes.snoozeChoices().map { c in
-                    ("\(c.title) (\(LaterTimes.describe(c.date)))", { Task { await store.snooze(uids: targets, until: c.date) } })
+                    let run: () -> Void = { _ = Task { await store.snooze(uids: targets, until: c.date) } }
+                    return ("\(c.title) (\(LaterTimes.describe(c.date)))", run)
                 }
                 items.append(("Velg dag og tid …", { store.snoozeRequest = SnoozeRequest(uids: targets) }))
                 PopUpMenu.show(items)
