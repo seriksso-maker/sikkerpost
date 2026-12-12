@@ -159,8 +159,8 @@ final class SpamFilter: ObservableObject {
         let strongest = fs.sorted { abs($0 - 0.5) > abs($1 - 0.5) }.prefix(150)
         var lnSpam = 0.0, lnHam = 0.0
         for f in strongest {
-            lnSpam += log(1 - f)
-            lnHam += log(f)
+            lnSpam += Foundation.log(1 - f)
+            lnHam += Foundation.log(f)
         }
         let n = strongest.count
         let s = 1 - Self.chi2Q(-2 * lnSpam, 2 * n)
