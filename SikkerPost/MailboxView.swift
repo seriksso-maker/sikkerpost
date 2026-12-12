@@ -120,11 +120,13 @@ struct TopBar: View {
         let targets = store.actionUIDs
         let none = targets.isEmpty
         HStack(spacing: 2) {
-            ToolIcon(icon: "square.and.pencil", help: "Ny e-post (⌘N)") { store.compose() }
-            ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
-                Task { await store.refresh() }
+            if !showIconRow {
+                ToolIcon(icon: "square.and.pencil", help: "Ny e-post (⌘N)") { store.compose() }
+                ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
+                    Task { await store.refresh() }
+                }
+                .padding(.trailing, 8)
             }
-            .padding(.trailing, 8)
 
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundColor(Theme.neutralText)
@@ -151,28 +153,30 @@ struct TopBar: View {
 
             Spacer(minLength: 12)
 
-            ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)",
-                     disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
-                Task { await store.archiveCurrent() }
-            }
-            ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
-            if store.selectedFolder.kind == .junk && !store.unified {
-                ToolIcon(icon: "tray.and.arrow.up", help: "Ikke spam – flytt til innboksen (⇧⌘J)", disabled: none) {
-                    Task { await store.notSpamCurrent() }
+            if !showIconRow {
+                ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)",
+                         disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
+                    Task { await store.archiveCurrent() }
                 }
-            } else {
-                ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
-                    Task { await store.moveCurrentToJunk() }
+                ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
+                if store.selectedFolder.kind == .junk && !store.unified {
+                    ToolIcon(icon: "tray.and.arrow.up", help: "Ikke spam – flytt til innboksen (⇧⌘J)", disabled: none) {
+                        Task { await store.notSpamCurrent() }
+                    }
+                } else {
+                    ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
+                        Task { await store.moveCurrentToJunk() }
+                    }
                 }
+                MoveMenuButton(uids: targets)
+                SnoozeMenuButton(uids: targets)
+                ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
+                         help: store.anyUnread(targets) || none ? "Merk som lest (⇧⌘U)" : "Merk som ulest (⇧⌘U)",
+                         disabled: none) { Task { await store.toggleSeen(uids: targets) } }
+                ToolIcon(icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
+                         help: store.anyUnflagged(targets) || none ? "Merk med stjerne (⇧⌘L)" : "Fjern stjerne (⇧⌘L)",
+                         disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
             }
-            MoveMenuButton(uids: targets)
-            SnoozeMenuButton(uids: targets)
-            ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
-                     help: store.anyUnread(targets) || none ? "Merk som lest (⇧⌘U)" : "Merk som ulest (⇧⌘U)",
-                     disabled: none) { Task { await store.toggleSeen(uids: targets) } }
-            ToolIcon(icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
-                     help: store.anyUnflagged(targets) || none ? "Merk med stjerne (⇧⌘L)" : "Fjern stjerne (⇧⌘L)",
-                     disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
 
             Spacer(minLength: 12)
 
@@ -187,10 +191,12 @@ struct TopBar: View {
                 .padding(.trailing, 6)
             }
 
-            PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
-                store.showAssistant = true
+            if !showIconRow {
+                PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
+                    store.showAssistant = true
+                }
+                .help("AI-assistent (⌘K)")
             }
-            .help("AI-assistent (⌘K)")
             ToolIcon(icon: showContactPanel ? "person.crop.circle.fill" : "person.crop.circle",
                      help: showContactPanel ? "Skjul avsenderpanelet (⌥⌘4)" : "Vis avsenderpanelet (⌥⌘4)") {
                 showContactPanel.toggle()
