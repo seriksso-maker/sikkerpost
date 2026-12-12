@@ -90,7 +90,12 @@ private struct KeyboardShortcuts: View {
             Button("") { Task { await store.toggleSeen(uids: store.actionUIDs) } }.keyboardShortcut("u", modifiers: [.command, .shift])
             Button("") { Task { await store.toggleFlagged(uids: store.actionUIDs) } }.keyboardShortcut("l", modifiers: [.command, .shift])
             Button("") { Task { await store.archiveCurrent() } }.keyboardShortcut("a", modifiers: [.command, .control])
-            Button("") { Task { await store.moveCurrentToJunk() } }.keyboardShortcut("j", modifiers: [.command, .shift])
+            Button("") {
+                Task {
+                    if store.selectedFolder.kind == .junk && !store.unified { await store.notSpamCurrent() }
+                    else { await store.moveCurrentToJunk() }
+                }
+            }.keyboardShortcut("j", modifiers: [.command, .shift])
         }
         .opacity(0)
         .frame(width: 0, height: 0)
@@ -145,8 +150,14 @@ struct TopBar: View {
                 Task { await store.archiveCurrent() }
             }
             ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
-            ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
-                Task { await store.moveCurrentToJunk() }
+            if store.selectedFolder.kind == .junk && !store.unified {
+                ToolIcon(icon: "tray.and.arrow.up", help: "Ikke spam – flytt til innboksen (⇧⌘J)", disabled: none) {
+                    Task { await store.notSpamCurrent() }
+                }
+            } else {
+                ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
+                    Task { await store.moveCurrentToJunk() }
+                }
             }
             MoveMenuButton(uids: targets)
             SnoozeMenuButton(uids: targets)
@@ -937,13 +948,35 @@ struct MessageDetailView: View {
     private func move(to kind: MailFolder.Kind) {
         if let uid = windowUID, let folder = windowFolder {
             Task {
-                if await store.move(uid: uid, from: folder, to: kind) { closeWindow?() }
+                if await store.move(uid: uid, from: folder, to: kind) {
+                    if kind == .junk { SpamFilter.shared.learn(message, spam: true) }
+                    closeWindow?()
+                }
                 else if store.errorMessage != nil { MessageWindows.focusMain() }
             }
         } else if kind == .junk {
             Task { await store.moveCurrentToJunk() }
         } else if kind == .trash {
             Task { await store.deleteCurrent() }
+        }
+    }
+
+    /// Ligger e-posten i søppelpost?
+    private var inJunk: Bool {
+        if let f = windowFolder { return f.kind == .junk }
+        return !store.unified && store.selectedFolder.kind == .junk
+    }
+
+    private func notSpam() {
+        if let uid = windowUID, let folder = windowFolder {
+            Task {
+                if await store.move(uid: uid, from: folder, to: .inbox, missing: "Fant ikke innboksen.") {
+                    SpamFilter.shared.learn(message, spam: false)
+                    closeWindow?()
+                } else if store.errorMessage != nil { MessageWindows.focusMain() }
+            }
+        } else {
+            Task { await store.notSpamCurrent() }
         }
     }
 
@@ -980,7 +1013,11 @@ struct MessageDetailView: View {
     private var messageCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 14)
-            if assessment.level == .suspicious {
+            if inJunk {
+                JunkBanner(reason: SpamFilter.shared.log.first { !message.messageID.isEmpty && $0.messageID == message.messageID }?.reason,
+                           onNotSpam: notSpam)
+                    .padding(.horizontal, 20).padding(.bottom, 10)
+            } else if assessment.level == .suspicious {
                 WarningBanner(assessment: assessment,
                               onJunk: { move(to: .junk) },
                               onTrust: { store.trustSender(of: message) })
@@ -1161,6 +1198,38 @@ private struct IconButton: View {
         .help(help)
         .accessibilityLabel(help)
         .onHover { hovering = $0 }
+    }
+}
+
+/// Over e-post i søppelpost: hvorfor den havnet der, og «Ikke spam».
+struct JunkBanner: View {
+    let reason: String?
+    let onNotSpam: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "xmark.bin.fill")
+                .foregroundColor(Theme.neutralText)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Denne e-posten ligger i søppelpost.")
+                    .fontWeight(.semibold)
+                if let reason, !reason.isEmpty {
+                    Text("Spamfilteret flyttet den hit: " + reason)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Ikke spam – flytt til innboksen", action: onNotSpam)
+                    .buttonStyle(.link)
+                    .padding(.top, 2)
+                Text("Filteret lærer av det du velger, og flytter ikke e-post fra denne avsenderen igjen.")
+                    .font(.system(size: 11))
+                    .foregroundColor(Theme.neutralText)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 12.5))
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.line.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
     }
 }
 

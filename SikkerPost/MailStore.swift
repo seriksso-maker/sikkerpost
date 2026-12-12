@@ -115,6 +115,9 @@ final class MailStore: ObservableObject {
     @Published var pendingSends: [PendingSend] = []
     /// Kort beskjed nederst i vinduet («Sendt», «Utsatt til …»).
     @Published var toast: String?
+    /// Knapp i beskjeden, f.eks. «Angre» når spamfilteret har flyttet noe.
+    @Published var toastActionLabel: String?
+    var toastAction: (() -> Void)?
     var toastTask: Task<Void, Never>?
     /// Planlagte e-poster og utsatte e-poster (lagres mellom oppstarter, uten innholdet).
     @Published var scheduled: [ScheduledSend] = ScheduledSend.load()

@@ -87,6 +87,11 @@ struct MessageSummary: Identifiable, Hashable {
     var to: String = ""
     /// Starten av teksten, vist i lista.
     var preview: String = ""
+    /// Litt lengre tekstutdrag enn `preview`, brukt av spamfilteret (holdes bare i minnet).
+    var snippet: String = ""
+    /// Serverens egen spammerking (X-Spam-Flag/X-Spam-Status) og om det er et nyhetsbrev (List-Unsubscribe).
+    var serverSaysSpam: Bool = false
+    var isBulk: Bool = false
     /// Kontoen og mappen e-posten ligger i (fylles ut av MailStore).
     var accountEmail: String = ""
     var folderPath: String = ""

@@ -36,6 +36,8 @@ struct MessageContextMenu: View {
         SnoozeMenuItems(uids: uids)
         if store.canMoveToJunk {
             Button("Søppelpost") { Task { await store.moveToJunk(uids: uids) } }
+        } else if store.selectedFolder.kind == .junk && !store.unified {
+            Button("Ikke spam") { Task { await store.notSpam(uids: uids) } }
         }
         if store.selectedFolder.kind != .trash {
             Divider()

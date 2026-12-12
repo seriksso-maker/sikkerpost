@@ -39,6 +39,10 @@ final class NewMailWatcher {
     private var clients: [String: IMAPClient] = [:]
     /// UID-en neste nye e-post får, per konto. Alt med lavere UID er sett før.
     private var nextUID: [String: UInt32] = [:]
+    /// Adresser du har sendt e-post til, per konto (fra «Sendt»). Brukes av spamfilteret.
+    var knownSenders: [String: Set<String>] = [:]
+    /// Søppelpost-mappen per konto.
+    private var junkPaths: [String: String] = [:]
 
     /// Starter overvåking for nye kontoer og stopper den for fjernede.
     func sync(accounts: [Account]) {
@@ -64,6 +68,7 @@ final class NewMailWatcher {
                 clients[account.email] = client
                 let canIdle = await client.supportsIdle()
                 delay = 10
+                await prepareSpamFilter(account, client: client)
                 while !Task.isCancelled {
                     let next = try await client.uidNext("INBOX")
                     try await handle(account, next: next, client: client)
@@ -88,13 +93,18 @@ final class NewMailWatcher {
     private func handle(_ account: Account, next: UInt32, client: IMAPClient) async throws {
         guard let previous = nextUID[account.email] else {
             nextUID[account.email] = next   // første gang: det som ligger der fra før er ikke nytt
+            // … men spam som kom mens appen var lukket, flyttes likevel.
+            await catchUpSpam(account, next: next, client: client)
             return
         }
         guard next > previous else { return }
         nextUID[account.email] = next
         let first = max(previous, next > 20 ? next - 20 : 1)
         let summaries = try await client.fetchSummaries(mailbox: "INBOX", uids: Array(first..<next))
-        let fresh = summaries.filter { !$0.seen && $0.uid >= previous }
+        let unseen = summaries.filter { !$0.seen && $0.uid >= previous }
+        // Spam flyttes før det varsles, så du ikke får varsel om den.
+        let fresh = await removeSpam(unseen, from: account, client: client)
+        SpamFilter.shared.setWatermark(next, for: account.email)
         guard !fresh.isEmpty else { return }
         store?.newMailArrived(in: account, count: fresh.count)
         guard !(NSApp.isActive && store?.isShowingInbox(of: account) == true) else { return }
@@ -109,6 +119,83 @@ final class NewMailWatcher {
                               accountEmail: account.email, uid: m.uid, folder: "INBOX")
             }
         }
+    }
+}
+
+// MARK: - Spamfilter
+
+extension NewMailWatcher {
+    /// Finner søppelpost-mappen og adressene du har sendt til. Første gang lærer filteret av mappene dine.
+    func prepareSpamFilter(_ account: Account, client: IMAPClient) async {
+        let key = account.email.lowercased()
+        guard let folders = try? await client.listFolders() else { return }
+        if let junk = folders.first(where: { $0.kind == .junk }) { junkPaths[key] = junk.path }
+        if knownSenders[key] == nil, let sent = folders.first(where: { $0.kind == .sent }),
+           let known = try? await client.sentRecipients(sentFolder: sent.path, limit: 300) {
+            knownSenders[key] = known
+        }
+        guard SpamFilter.shared.needsBootstrap(account.email) else { return }
+        // Det som ligger i søppelpost er spam; det du har lest i innboksen er (nesten alltid) ikke det.
+        if let junk = junkPaths[key], let spam = try? await client.fetchRecent(mailbox: junk, count: 200) {
+            SpamFilter.shared.learn(spam, spam: true, rememberSender: false)
+        }
+        if let inbox = try? await client.fetchRecent(mailbox: "INBOX", count: 200) {
+            let known = knownSenders[key] ?? []
+            let read = inbox.filter { $0.seen || known.contains(MIME.address(from: $0.from).lowercased()) }
+            SpamFilter.shared.learn(read, spam: false, rememberSender: false)
+        }
+        SpamFilter.shared.markBootstrapped(account.email)
+    }
+
+    /// Sjekker uleste e-poster som har kommet siden forrige gang appen var åpen.
+    private func catchUpSpam(_ account: Account, next: UInt32, client: IMAPClient) async {
+        defer { SpamFilter.shared.setWatermark(next, for: account.email) }
+        guard SpamFilter.shared.autoMove else { return }
+        var from = SpamFilter.shared.watermark(for: account.email) ?? (next > 100 ? next - 100 : 1)
+        if from > next { from = next > 100 ? next - 100 : 1 }   // mappen er nullstilt på serveren
+        from = max(from, next > 500 ? next - 500 : 1)
+        guard from < next,
+              let list = try? await client.fetchSummaries(mailbox: "INBOX", uids: Array(from..<next)) else { return }
+        _ = await removeSpam(list.filter { !$0.seen }, from: account, client: client)
+    }
+
+    /// Flytter det som er spam til søppelpost. Returnerer resten.
+    func removeSpam(_ list: [MessageSummary], from account: Account, client: IMAPClient,
+                    force: Bool = false) async -> [MessageSummary] {
+        let key = account.email.lowercased()
+        guard SpamFilter.shared.autoMove || force, !list.isEmpty, let junk = junkPaths[key], let store else { return list }
+        let known = store.knownAddresses(for: account)
+        var spam: [(MessageSummary, SpamVerdict)] = []
+        for m in list {
+            let v = SpamFilter.shared.verdict(for: m, known: known, trusted: store.trustedSenders)
+            if v.isSpam { spam.append((m, v)) }
+        }
+        guard !spam.isEmpty else { return list }
+        do {
+            try await client.move(uids: spam.map { $0.0.uid }, from: "INBOX", to: junk)
+        } catch {
+            return list
+        }
+        let entries = spam.map { m, v in
+            SpamLogEntry(accountEmail: account.email, junkPath: junk, messageID: m.messageID,
+                         from: m.from, subject: m.subject, reason: v.reason, date: Date())
+        }
+        store.spamWasMoved(entries, in: account)
+        let moved = Set(spam.map { $0.0.uid })
+        return list.filter { !moved.contains($0.uid) }
+    }
+
+    /// «Sjekk innboksene nå»: ser gjennom de siste `lastCount` e-postene i innboksen. Returnerer antall flyttet.
+    func sweep(_ account: Account, lastCount: Int) async -> Int {
+        guard let pw = try? Keychain.password(for: account.email),
+              let client = try? await IMAPClient.connect(account: account, password: pw) else { return 0 }
+        if junkPaths[account.email.lowercased()] == nil { await prepareSpamFilter(account, client: client) }
+        var moved = 0
+        if let list = try? await client.fetchRecent(mailbox: "INBOX", count: lastCount) {
+            moved = list.count - (await removeSpam(list, from: account, client: client, force: true)).count
+        }
+        await client.logout()
+        return moved
     }
 }
 

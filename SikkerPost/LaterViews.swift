@@ -117,9 +117,16 @@ struct SendStatusOverlay: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill").foregroundColor(Theme.good)
                     Text(toast).lineLimit(2)
+                    if let label = store.toastActionLabel, let action = store.toastAction {
+                        Spacer(minLength: 8)
+                        Button(label) {
+                            store.dismissToast()
+                            action()
+                        }
+                    }
                 }
                 .bubble()
-                .onTapGesture { store.toast = nil }
+                .onTapGesture { store.dismissToast() }
             }
         }
         .font(.system(size: 13))

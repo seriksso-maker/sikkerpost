@@ -88,7 +88,7 @@ actor IMAPClient {
     }
 
     private var summaryItems: String {
-        "(UID FLAGS\(isGmail ? " X-GM-THRID" : "") BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING MESSAGE-ID IN-REPLY-TO REFERENCES)] BODY.PEEK[TEXT]<0.3000>)"
+        "(UID FLAGS\(isGmail ? " X-GM-THRID" : "") BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING MESSAGE-ID IN-REPLY-TO REFERENCES X-SPAM-FLAG X-SPAM-STATUS LIST-UNSUBSCRIBE PRECEDENCE)] BODY.PEEK[TEXT]<0.3000>)"
     }
 
     /// Alle e-poster i mappen som hører til samme Gmail-samtale.
@@ -125,10 +125,15 @@ actor IMAPClient {
             let from = MIME.decodeEncodedWords(MIME.header("from", in: headers) ?? "")
             let subject = MIME.decodeEncodedWords(MIME.header("subject", in: headers) ?? "")
             let date = MIME.parseDate(MIME.header("date", in: headers) ?? "")
-            let preview = textData.isEmpty ? "" : MIME.preview(
+            let snippet = textData.isEmpty ? "" : MIME.preview(
                 contentType: MIME.header("content-type", in: headers) ?? "",
                 transferEncoding: MIME.header("content-transfer-encoding", in: headers) ?? "",
-                start: textData)
+                start: textData, maxLength: 1200)
+            let preview = String(snippet.prefix(180))
+            let spamFlag = (MIME.header("x-spam-flag", in: headers) ?? "").lowercased().contains("yes")
+                || (MIME.header("x-spam-status", in: headers) ?? "").lowercased().hasPrefix("yes")
+            let bulk = MIME.header("list-unsubscribe", in: headers) != nil
+                || ["bulk", "list"].contains((MIME.header("precedence", in: headers) ?? "").lowercased().trimmingCharacters(in: .whitespaces))
             var thread: UInt64?
             if let found = r.text.range(of: "X-GM-THRID ", options: .caseInsensitive) {
                 thread = UInt64(r.text[found.upperBound...].prefix { $0.isNumber })
@@ -141,6 +146,9 @@ actor IMAPClient {
                                          authResults: MIME.header("authentication-results", in: headers) ?? "",
                                          to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? ""),
                                          preview: preview,
+                                         snippet: snippet,
+                                         serverSaysSpam: spamFlag,
+                                         isBulk: bulk,
                                          messageID: MIME.header("message-id", in: headers) ?? "",
                                          inReplyTo: MIME.header("in-reply-to", in: headers) ?? "",
                                          references: MIME.header("references", in: headers) ?? "",
