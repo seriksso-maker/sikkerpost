@@ -1168,26 +1168,45 @@ struct MessageDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(message.attachments) { a in
-                        Button { AttachmentSaver.save(a) } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: AttachmentSaver.icon(for: a)).foregroundColor(Theme.accent)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(a.filename).font(.system(size: 12)).lineLimit(1)
-                                    Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
-                                        .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
+                        HStack(spacing: 0) {
+                            Button { AttachmentOpener.open(a) } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: AttachmentSaver.icon(for: a)).foregroundColor(Theme.accent)
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(a.filename).font(.system(size: 12)).lineLimit(1)
+                                        Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
+                                            .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
+                                    }
                                 }
+                                .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Klikk for å åpne vedlegget. Høyreklikk for flere valg.")
+                            Button { AttachmentOpener.quickLook(a) } label: {
+                                Image(systemName: "eye")
+                                    .foregroundColor(Theme.neutralText)
+                                    .frame(width: 22, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Hurtigvisning")
+                            Button { AttachmentSaver.save(a) } label: {
                                 Image(systemName: "arrow.down.circle")
                                     .foregroundColor(Theme.neutralText)
-                                    .padding(.leading, 2)
+                                    .frame(width: 24, height: 28)
+                                    .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                            .background(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
+                            .buttonStyle(.plain)
+                            .help("Lagre vedlegget …")
+                            .padding(.trailing, 4)
                         }
-                        .buttonStyle(.plain)
-                        .help("Klikk for å lagre vedlegget. Det åpnes ikke automatisk.")
+                        .background(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
                         .contextMenu {
-                            Button("Lagre «\(a.filename)» …") { AttachmentSaver.save(a) }
+                            Button("Åpne") { AttachmentOpener.open(a) }
+                            Button("Hurtigvisning") { AttachmentOpener.quickLook(a) }
+                            Divider()
+                            Button("Lagre som …") { AttachmentSaver.save(a) }
                             if message.attachments.count > 1 {
                                 Button("Lagre alle vedlegg …") { AttachmentSaver.saveAll(message.attachments) }
                             }
