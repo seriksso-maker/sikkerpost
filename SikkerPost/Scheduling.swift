@@ -134,13 +134,22 @@ extension MailStore {
     }
 
     /// Viser en kort beskjed nederst i vinduet.
-    func showToast(_ text: String) {
+    func showToast(_ text: String, actionLabel: String? = nil, action: (() -> Void)? = nil) {
         toast = text
+        toastActionLabel = action == nil ? nil : actionLabel
+        toastAction = action
         toastTask?.cancel()
+        let seconds: UInt64 = action == nil ? 4 : 12
         toastTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled { toast = nil }
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            if !Task.isCancelled { dismissToast() }
         }
+    }
+
+    func dismissToast() {
+        toast = nil
+        toastActionLabel = nil
+        toastAction = nil
     }
 
     // MARK: - Angre sending

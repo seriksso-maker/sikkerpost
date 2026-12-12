@@ -16,6 +16,8 @@ struct SettingsView: View {
                 .tabItem { Label("Signatur", systemImage: "signature") }
             SendingSettings()
                 .tabItem { Label("Varsler og sending", systemImage: "bell") }
+            SpamSettings()
+                .tabItem { Label("Spam", systemImage: "xmark.bin") }
         }
         .frame(width: 500)
     }
@@ -146,5 +148,106 @@ struct SendingSettings: View {
         }
         .groupedFormIfAvailable()
         .padding(.vertical, 8)
+    }
+}
+
+/// Det lokale spamfilteret: av/på, hvor strengt, og hva det har lært.
+struct SpamSettings: View {
+    @EnvironmentObject var store: MailStore
+    @ObservedObject private var filter = SpamFilter.shared
+    @State private var checking = false
+    @State private var confirmReset = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Flytt spam automatisk til søppelpost", isOn: $filter.autoMove)
+                Picker("Hvor strengt", selection: $filter.strength) {
+                    ForEach(SpamFilter.Strength.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+                Text("Filteret kjører på Macen din, og ingen e-post sendes noe sted. Det lærer av deg: flytter du noe til søppelpost, lærer det at det er spam. Trykker du «Ikke spam», lærer det det motsatte. Avsendere du har skrevet til eller godkjent, blir aldri flyttet.")
+                    .font(.caption).foregroundColor(Theme.neutralText)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(checking ? "Sjekker …" : "Sjekk innboksene nå") {
+                        checking = true
+                        Task {
+                            await store.checkInboxesForSpam()
+                            checking = false
+                        }
+                    }
+                    .disabled(checking)
+                    Text(status).font(.caption).foregroundColor(Theme.neutralText)
+                }
+            } header: {
+                Text("Spamfilter").font(.headline)
+            }
+
+            Section {
+                if filter.log.isEmpty {
+                    Text("Ingenting er flyttet siden appen startet.")
+                        .font(.caption).foregroundColor(Theme.neutralText)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(filter.log) { e in
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(e.subject).lineLimit(1)
+                                        Text(MIME.displayName(from: e.from) + " · " + e.reason)
+                                            .font(.caption).foregroundColor(Theme.neutralText).lineLimit(2)
+                                    }
+                                    Spacer()
+                                    Button("Ikke spam") { Task { await store.undoSpam([e]) } }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 180)
+                }
+            } header: {
+                Text("Flyttet av filteret").font(.headline)
+            }
+
+            if !filter.blockedSenders.isEmpty {
+                Section {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(filter.blockedSenders.sorted(), id: \.self) { a in
+                                HStack {
+                                    Text(a).lineLimit(1)
+                                    Spacer()
+                                    Button("Fjern") { filter.unblock(a) }.buttonStyle(.link)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 120)
+                } header: {
+                    Text("Avsendere du har merket som spam").font(.headline)
+                }
+            }
+
+            Section {
+                Button("Glem alt filteret har lært …") { confirmReset = true }
+            }
+        }
+        .groupedFormIfAvailable()
+        .padding(.vertical, 8)
+        .alert("Glemme alt spamfilteret har lært?", isPresented: $confirmReset) {
+            Button("Glem", role: .destructive) { filter.reset() }
+            Button("Avbryt", role: .cancel) {}
+        } message: {
+            Text("Neste gang appen starter, lærer det på nytt av søppelpost og innboksen din.")
+        }
+    }
+
+    private var status: String {
+        if filter.isTrained {
+            return "Har lært av \(filter.spamCount) spam og \(filter.hamCount) vanlige e-poster."
+        }
+        return "Lærer fortsatt (\(filter.spamCount) spam, \(filter.hamCount) vanlige). Til da flyttes bare tydelig forfalsket e-post og avsendere du har merket."
     }
 }

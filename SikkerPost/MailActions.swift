@@ -177,6 +177,8 @@ extension MailStore {
             }
             guard t.path != g.folder else { continue }
             if await withClient(g.account, { try await $0.move(uids: g.serverUIDs, from: g.folder, to: t.path) }) {
+                // Spamfilteret lærer av at du flytter til eller fra søppelpost.
+                learnFromMove(g.listUIDs, from: wasUnified ? .inbox : source.kind, to: t.kind)
                 removed.formUnion(g.listUIDs)
             }
         }

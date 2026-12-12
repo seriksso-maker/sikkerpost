@@ -121,7 +121,7 @@ enum MIME {
     // MARK: - Hel melding
 
     /// Kort forhåndsvisning av teksten, laget av starten på e-posten (hodet + de første bytene).
-    static func preview(contentType: String, transferEncoding: String, start: Data) -> String {
+    static func preview(contentType: String, transferEncoding: String, start: Data, maxLength: Int = 180) -> String {
         var raw = Data("Content-Type: \(contentType.isEmpty ? "text/plain" : contentType)\r\n".utf8)
         if !transferEncoding.isEmpty { raw += Data("Content-Transfer-Encoding: \(transferEncoding)\r\n".utf8) }
         raw += Data("\r\n".utf8) + start
@@ -142,7 +142,7 @@ enum MIME {
             .filter { !$0.isEmpty && !$0.hasPrefix(">") }
         let joined = lines.joined(separator: " ")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        return String(joined.prefix(180))
+        return String(joined.prefix(maxLength))
     }
 
     static func parseMessage(_ data: Data) -> MessageBody {
