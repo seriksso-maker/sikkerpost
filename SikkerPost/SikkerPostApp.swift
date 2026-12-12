@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SikkerPostApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = MailStore()
     @StateObject private var updater = UpdateChecker()
 
@@ -18,7 +19,7 @@ struct SikkerPostApp: App {
                     .disabled(updater.isChecking)
             }
             CommandGroup(replacing: .newItem) {
-                Button("Ny e-post") { store.showCompose = true }
+                Button("Ny e-post") { store.compose() }
                     .keyboardShortcut("n")
                     .disabled(store.account == nil)
                 Button("Legg til konto …") { store.showAddAccount = true }
@@ -38,6 +39,8 @@ struct SikkerPostApp: App {
                 Divider()
                 Button("Hent ny post") { Task { await store.refresh() } }
                     .keyboardShortcut("r")
+                    .disabled(store.account == nil)
+                Button("Planlagt sending …") { store.showScheduledList = true }
                     .disabled(store.account == nil)
                 Divider()
                 Button("AI-assistent …") { store.showAssistant = true }

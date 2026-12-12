@@ -173,6 +173,106 @@ actor IMAPClient {
         return 0
     }
 
+    // MARK: - Ny e-post i sanntid (IDLE), utkast (APPEND)
+
+    /// Kan serveren varsle om ny e-post med en gang (IDLE, RFC 2177)?
+    func supportsIdle() async -> Bool {
+        guard let responses = try? await command("CAPABILITY") else { return false }
+        return responses.contains { $0.text.uppercased().contains(" IDLE") }
+    }
+
+    /// Åpner mappen uten å endre noe, og returnerer UID-en neste nye e-post vil få.
+    func uidNext(_ mailbox: String) async throws -> UInt32 {
+        let responses = try await command("EXAMINE \(quote(mailbox))")
+        for r in responses {
+            if let n = Self.number(after: "[UIDNEXT ", in: r.text.uppercased()) { return n }
+        }
+        // Noen servere sender ikke UIDNEXT: bruk høyeste UID + 1.
+        let found = try await command("UID SEARCH ALL")
+        var highest: UInt32 = 0
+        for r in found where r.text.uppercased().hasPrefix("* SEARCH") {
+            for part in r.text.dropFirst(8).split(separator: " ") {
+                if let n = UInt32(part) { highest = max(highest, n) }
+            }
+        }
+        return highest + 1
+    }
+
+    /// Venter til serveren melder om ny e-post i mappen som er åpen, eller til tiden er ute.
+    /// Returnerer true hvis det kom noe nytt. Ved tidsavbrudd kastes en feil, og forbindelsen bør kobles opp på nytt.
+    func idle(seconds: TimeInterval) async throws -> Bool {
+        tagCounter += 1
+        let tag = String(format: "A%04d", tagCounter)
+        try await conn.write("\(tag) IDLE\r\n")
+        while true {
+            let line = try await conn.readLine(timeout: 30)
+            if line.hasPrefix("+") { break }
+            if line.hasPrefix(tag + " ") { throw MailError.server(String(line.dropFirst(tag.count + 1))) }
+        }
+        let deadline = Date().addingTimeInterval(seconds)
+        var changed = false
+        while !changed {
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining < 1 { break }
+            let line = try await conn.readLine(timeout: remaining).uppercased()
+            if line.hasPrefix("* ") && (line.hasSuffix(" EXISTS") || line.hasSuffix(" RECENT")) { changed = true }
+        }
+        try await conn.write("DONE\r\n")
+        while true {
+            let r = try await readResponse()
+            if r.text.hasPrefix(tag + " ") { break }
+        }
+        return changed
+    }
+
+    /// Avbryter forbindelsen med en gang (brukes når en konto fjernes mens den venter på ny e-post).
+    nonisolated func forceClose() {
+        conn.close()
+    }
+
+    /// Legger en hel e-post inn i en mappe (f.eks. «Utkast»). Returnerer UID-en hvis serveren oppgir den.
+    @discardableResult
+    func append(_ mailbox: String, message: Data, flags: String) async throws -> UInt32? {
+        tagCounter += 1
+        let tag = String(format: "A%04d", tagCounter)
+        try await conn.write("\(tag) APPEND \(quote(mailbox)) (\(flags)) {\(message.count)}\r\n")
+        while true {
+            let line = try await conn.readLine()
+            if line.hasPrefix("+") { break }
+            if line.hasPrefix(tag + " ") { throw MailError.server(String(line.dropFirst(tag.count + 1))) }
+        }
+        try await conn.write(message, timeout: 600)
+        try await conn.write("\r\n")
+        while true {
+            let r = try await readResponse()
+            guard r.text.hasPrefix(tag + " ") else { continue }
+            let status = r.text.dropFirst(tag.count + 1)
+            guard status.uppercased().hasPrefix("OK") else { throw MailError.server(String(status)) }
+            // «OK [APPENDUID 1234 56] …»
+            if let range = status.range(of: "[APPENDUID ", options: .caseInsensitive) {
+                let parts = status[range.upperBound...].split(separator: " ")
+                if parts.count >= 2 { return UInt32(parts[1].prefix { $0.isNumber }) }
+            }
+            return nil
+        }
+    }
+
+    /// Henter hele e-posten slik den ligger på serveren, uten å merke den som lest.
+    func fetchRaw(uid: UInt32, mailbox: String) async throws -> Data {
+        _ = try await select(mailbox, readOnly: true)
+        let responses = try await command("UID FETCH \(uid) (BODY.PEEK[])")
+        guard let raw = responses.first(where: { $0.text.contains(" FETCH (") })?.literals.first else {
+            throw MailError.server("Fant ikke meldingen.")
+        }
+        return raw
+    }
+
+    /// UID-ene til e-post med en bestemt Message-ID i mappen.
+    func uids(messageID: String, in mailbox: String) async throws -> [UInt32] {
+        guard !messageID.isEmpty else { return [] }
+        return try await searchUIDs(mailbox, terms: [SearchTerm(key: "HEADER MESSAGE-ID", value: messageID)])
+    }
+
     // MARK: - Mapper
 
     /// Alle mapper på kontoen. Spesialmappene (RFC 6154) kjennes igjen uansett hva de heter på ditt språk.

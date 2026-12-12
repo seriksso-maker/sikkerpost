@@ -10,6 +10,8 @@ struct OutgoingMessage {
     var body: String
     var inReplyTo: String?
     var attachments: [OutgoingAttachment] = []
+    /// Fast Message-ID (brukes for utkast og planlagt sending). nil = lages ny.
+    var messageID: String? = nil
 }
 
 /// En fil som skal sendes med e-posten. Holdes bare i minnet til e-posten er sendt.
@@ -18,6 +20,10 @@ struct OutgoingAttachment: Identifiable, Hashable {
     let filename: String
     let mimeType: String
     let data: Data
+
+    // Sammenlignes på id, så store vedlegg ikke sammenlignes byte for byte mens du skriver.
+    static func == (a: OutgoingAttachment, b: OutgoingAttachment) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
     /// Gmail og de fleste andre godtar 25 MB, men vedlegg blir ca. 1/3 større når de sendes.
     static let maxTotalBytes = 18 * 1024 * 1024
@@ -52,7 +58,12 @@ struct OutgoingAttachment: Identifiable, Hashable {
 enum SMTPClient {
 
     static func send(_ message: OutgoingMessage, account: Account, password: String) async throws {
-        let recipients = message.to + message.cc
+        try await sendRaw(build(message, account: account), recipients: message.to + message.cc,
+                          account: account, password: password)
+    }
+
+    /// Sender en ferdig bygget e-post (f.eks. en planlagt e-post hentet fra «Utkast»).
+    static func sendRaw(_ data: String, recipients: [String], account: Account, password: String) async throws {
         guard !recipients.isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
         for addr in recipients + [account.email] where !isSafeAddress(addr) {
             throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")
@@ -96,7 +107,11 @@ enum SMTPClient {
             _ = try await command(conn, "RCPT TO:<\(r)>", expect: 250, alsoOK: [251])
         }
         _ = try await command(conn, "DATA", expect: 354)
-        try await conn.write(build(message, account: account) + "\r\n.\r\n", timeout: 600)
+        // «Dot-stuffing»: en linje som begynner med punktum får et ekstra punktum (RFC 5321 4.5.2).
+        var text = data.replacingOccurrences(of: "\r\n.", with: "\r\n..")
+        if text.hasPrefix(".") { text = "." + text }
+        if !text.hasSuffix("\r\n") { text += "\r\n" }
+        try await conn.write(text + ".\r\n", timeout: 600)
         try await expect(conn, 250)
         _ = try? await command(conn, "QUIT", expect: 221)
     }
@@ -107,7 +122,6 @@ enum SMTPClient {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
-        let domain = account.email.split(separator: "@").last.map(String.init) ?? "localhost"
 
         var h: [String] = []
         let name = sanitizeHeader(account.displayName)
@@ -116,7 +130,7 @@ enum SMTPClient {
         if !m.cc.isEmpty { h.append("Cc: " + m.cc.joined(separator: ", ")) }
         h.append("Subject: " + encodeHeader(sanitizeHeader(m.subject)))
         h.append("Date: " + df.string(from: Date()))
-        h.append("Message-ID: <\(UUID().uuidString)@\(domain)>")
+        h.append("Message-ID: " + (m.messageID.map(sanitizeHeader) ?? newMessageID(for: account)))
         if let r = m.inReplyTo, !r.isEmpty {
             let clean = sanitizeHeader(r)
             h.append("In-Reply-To: \(clean)")
@@ -157,6 +171,25 @@ enum SMTPClient {
         }
         let body = parts.map { "--\(boundary)\r\n" + $0 }.joined(separator: "\r\n") + "\r\n--\(boundary)--"
         return h.joined(separator: "\r\n") + "\r\n\r\nDette er en e-post i flere deler (MIME).\r\n" + body
+    }
+
+    /// En ny, unik Message-ID for kontoen.
+    static func newMessageID(for account: Account) -> String {
+        let domain = account.email.split(separator: "@").last.map(String.init) ?? "localhost"
+        return "<\(UUID().uuidString)@\(domain)>"
+    }
+
+    /// Setter dagens dato i Date-hodet (brukes når en planlagt e-post sendes).
+    static func refreshDateHeader(_ raw: String) -> String {
+        guard let end = raw.range(of: "\r\n\r\n") else { return raw }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+        var lines = raw[..<end.lowerBound].components(separatedBy: "\r\n")
+        if let i = lines.firstIndex(where: { $0.lowercased().hasPrefix("date:") }) {
+            lines[i] = "Date: " + df.string(from: Date())
+        }
+        return lines.joined(separator: "\r\n") + raw[end.lowerBound...]
     }
 
     /// Base64 i linjer på 76 tegn, som e-poststandarden krever.

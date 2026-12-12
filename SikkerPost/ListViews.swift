@@ -33,6 +33,7 @@ struct MessageContextMenu: View {
         if store.folder(.archive) != nil && store.selectedFolder.kind != .archive {
             Button("Arkiver") { Task { await store.archive(uids: uids) } }
         }
+        SnoozeMenuItems(uids: uids)
         if store.canMoveToJunk {
             Button("Søppelpost") { Task { await store.moveToJunk(uids: uids) } }
         }

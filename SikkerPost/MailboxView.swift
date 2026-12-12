@@ -49,6 +49,13 @@ struct MailboxView: View {
         .onDisappear { keyMonitor.stop() }
         .sheet(isPresented: $store.showCompose) { ComposeView() }
         .sheet(isPresented: $store.showAssistant) { AssistantView() }
+        .sheet(isPresented: $store.showScheduledList) { ScheduledListView() }
+        .sheet(item: $store.snoozeRequest) { req in
+            LaterPickerSheet(title: "Utsett til", actionTitle: "Utsett") { date in
+                Task { await store.snooze(uids: req.uids, until: date) }
+            }
+        }
+        .overlay(alignment: .bottom) { SendStatusOverlay() }
         .sheet(isPresented: $store.showAddAccount) {
             AccountSetupView(inSheet: true)
                 .frame(width: 560, height: 620)
@@ -142,6 +149,7 @@ struct TopBar: View {
                 Task { await store.moveCurrentToJunk() }
             }
             MoveMenuButton(uids: targets)
+            SnoozeMenuButton(uids: targets)
             ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
                      help: store.anyUnread(targets) || none ? "Merk som lest (⇧⌘U)" : "Merk som ulest (⇧⌘U)",
                      disabled: none) { Task { await store.toggleSeen(uids: targets) } }
@@ -150,6 +158,17 @@ struct TopBar: View {
                      disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
 
             Spacer(minLength: 12)
+
+            if !store.scheduled.isEmpty {
+                Button { store.showScheduledList = true } label: {
+                    Label("\(store.scheduled.count) planlagt", systemImage: "clock.arrow.circlepath")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.accent)
+                }
+                .buttonStyle(.borderless)
+                .help("E-post som sendes senere")
+                .padding(.trailing, 6)
+            }
 
             PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
                 store.showAssistant = true
@@ -640,7 +659,8 @@ struct MessageListPane: View {
                                            selected: store.isRowSelected(msg.uid),
                                            threadCount: thread.count,
                                            people: ThreadRowInfo.people(thread, recipients: store.showsRecipients),
-                                           accountTag: store.unified ? store.account(email: msg.accountEmail)?.label : nil)
+                                           accountTag: store.unified ? store.account(email: msg.accountEmail)?.label : nil,
+                                           snoozedUntil: store.snoozedUntil(msg))
                                     .id(msg.uid)
                                     .onTapGesture(count: 2) {
                                         store.selection = [msg.uid]
@@ -723,6 +743,8 @@ struct MessageRow: View {
     var people = ""
     /// Kontoen e-posten kom til (bare i «Alle innbokser»).
     var accountTag: String? = nil
+    /// Når en utsatt e-post kommer tilbake (vises i «Utsatt»).
+    var snoozedUntil: Date? = nil
     @State private var hovering = false
 
     private var person: String {
@@ -794,6 +816,12 @@ struct MessageRow: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let snoozedUntil {
+                    Label("Tilbake \(LaterTimes.describe(snoozedUntil))", systemImage: "clock")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(selected ? .white : Theme.accent)
+                        .padding(.top, 1)
                 }
                 if let accountTag {
                     HStack(spacing: 4) {
@@ -1011,6 +1039,11 @@ struct MessageDetailView: View {
             }
             Spacer()
             HStack(spacing: 2) {
+                if !inWindow && store.selectedFolder.kind == .drafts && !store.unified {
+                    IconButton(icon: "square.and.pencil", help: "Fortsett å skrive på utkastet") {
+                        store.editDraft(message)
+                    }
+                }
                 IconButton(icon: "arrowshape.turn.up.left", help: "Svar") { compose { store.reply(to: message) } }
                 IconButton(icon: "arrowshape.turn.up.left.2", help: "Svar alle") { compose { store.replyAll(to: message) } }
                 IconButton(icon: "arrowshape.turn.up.right", help: "Videresend") { compose { store.forward(message) } }
