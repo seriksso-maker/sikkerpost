@@ -7,6 +7,8 @@ struct SettingsView: View {
     @AppStorage(Panels.list) private var showList = true
     @AppStorage(Panels.reader) private var showReader = true
     @AppStorage(Panels.contact) private var showContact = true
+    @AppStorage(AppDesign.key) private var design = AppDesign.ren.rawValue
+    @AppStorage(AppDesign.iconRowKey) private var iconRow = true
 
     var body: some View {
         TabView {
@@ -24,6 +26,19 @@ struct SettingsView: View {
 
     private var general: some View {
         Form {
+            Section {
+                Picker("Utseende", selection: $design) {
+                    ForEach(AppDesign.allCases) { d in Text(d.title).tag(d.rawValue) }
+                }
+                .pickerStyle(.radioGroup)
+                Toggle("Vis ikonrad (store knapper under søkefeltet)", isOn: $iconRow)
+            } header: {
+                Text("Utseende").font(.headline)
+            } footer: {
+                Text("«Mørk modus» og «Natt kompakt» er alltid mørke. De andre følger lys eller mørk modus på Mac-en.")
+                    .font(.caption).foregroundColor(Theme.neutralText)
+            }
+
             Section {
                 Toggle("Kontoer og mapper (venstre kolonne)", isOn: $showFolders)
                 Toggle("E-postliste", isOn: $showList)

@@ -11,6 +11,7 @@ struct MailboxView: View {
     @AppStorage(Panels.folders) private var showFolders = true
     @AppStorage(Panels.list) private var showList = true
     @AppStorage(Panels.reader) private var showReader = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
 
     var body: some View {
         // Lista eller lesefeltet må alltid vises, ellers blir vinduet tomt.
@@ -21,11 +22,11 @@ struct MailboxView: View {
                     .frame(minWidth: 190, idealWidth: 230, maxWidth: 320)
             }
             VStack(spacing: 0) {
-                TopBar()
+                if showIconRow { IconRow() } else { TopBar() }
                 HSplitView {
                     if showList {
                         MessageListPane()
-                            .frame(minWidth: 200, idealWidth: 230, maxWidth: reader ? 480 : .infinity)
+                            .frame(minWidth: 300, idealWidth: 360, maxWidth: reader ? 480 : .infinity)
                     }
                     if reader {
                         ReadingPane()
@@ -109,64 +110,51 @@ struct TopBar: View {
     @EnvironmentObject var store: MailStore
     @FocusState private var searchFocused: Bool
     @AppStorage(Panels.contact) private var showContactPanel = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let blue = AppDesign.from(designRaw).blueTopBar
         let targets = store.actionUIDs
         let none = targets.isEmpty
         HStack(spacing: 2) {
-            ToolIcon(icon: "square.and.pencil", help: "Ny e-post (⌘N)") { store.compose() }
-            ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
-                Task { await store.refresh() }
-            }
-            .padding(.trailing, 8)
-
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundColor(Theme.neutralText)
-                TextField("Søk i mappen – trykk ↩ for å søke på serveren", text: $store.searchText)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                    .onSubmit { Task { await store.serverSearch(store.searchText) } }
-                if !store.searchText.isEmpty {
-                    Button { store.searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
-                    }
-                    .buttonStyle(.plain)
+            if !showIconRow {
+                ToolIcon(icon: "square.and.pencil", help: "Ny e-post (⌘N)") { store.compose() }
+                ToolIcon(icon: "arrow.clockwise", help: "Hent ny post (⌘R)", disabled: store.isLoading) {
+                    Task { await store.refresh() }
                 }
+                .padding(.trailing, 8)
             }
-            .font(.system(size: 13.5))
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .frame(minWidth: 200, idealWidth: 340, maxWidth: 420)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.pane))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(searchFocused ? Theme.accent : Theme.line, lineWidth: searchFocused ? 1.5 : 1))
-            .background(Button("") { searchFocused = true }.keyboardShortcut("f").opacity(0))
-            .help("Skriv for å filtrere lista. Trykk ↩ for å søke i hele mappen på serveren.")
 
             if store.isLoading { ProgressView().controlSize(.small).padding(.leading, 6) }
 
             Spacer(minLength: 12)
 
-            ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)",
-                     disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
-                Task { await store.archiveCurrent() }
-            }
-            ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
-            if store.selectedFolder.kind == .junk && !store.unified {
-                ToolIcon(icon: "tray.and.arrow.up", help: "Ikke spam – flytt til innboksen (⇧⌘J)", disabled: none) {
-                    Task { await store.notSpamCurrent() }
+            if !showIconRow {
+                ToolIcon(icon: "archivebox", help: "Arkiver (⌃⌘A)",
+                         disabled: none || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
+                    Task { await store.archiveCurrent() }
                 }
-            } else {
-                ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
-                    Task { await store.moveCurrentToJunk() }
+                ToolIcon(icon: "trash", help: "Slett (⌫)", disabled: none) { Task { await store.deleteCurrent() } }
+                if store.selectedFolder.kind == .junk && !store.unified {
+                    ToolIcon(icon: "tray.and.arrow.up", help: "Ikke spam – flytt til innboksen (⇧⌘J)", disabled: none) {
+                        Task { await store.notSpamCurrent() }
+                    }
+                } else {
+                    ToolIcon(icon: "xmark.bin", help: "Søppelpost (⇧⌘J)", disabled: none || !store.canMoveToJunk) {
+                        Task { await store.moveCurrentToJunk() }
+                    }
                 }
+                MoveMenuButton(uids: targets)
+                SnoozeMenuButton(uids: targets)
+                ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
+                         help: store.anyUnread(targets) || none ? "Merk som lest (⇧⌘U)" : "Merk som ulest (⇧⌘U)",
+                         disabled: none) { Task { await store.toggleSeen(uids: targets) } }
+                ToolIcon(icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
+                         help: store.anyUnflagged(targets) || none ? "Merk med stjerne (⇧⌘L)" : "Fjern stjerne (⇧⌘L)",
+                         disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
             }
-            MoveMenuButton(uids: targets)
-            SnoozeMenuButton(uids: targets)
-            ToolIcon(icon: store.anyUnread(targets) || none ? "envelope.open" : "envelope.badge",
-                     help: store.anyUnread(targets) || none ? "Merk som lest (⇧⌘U)" : "Merk som ulest (⇧⌘U)",
-                     disabled: none) { Task { await store.toggleSeen(uids: targets) } }
-            ToolIcon(icon: store.anyUnflagged(targets) || none ? "star" : "star.slash",
-                     help: store.anyUnflagged(targets) || none ? "Merk med stjerne (⇧⌘L)" : "Fjern stjerne (⇧⌘L)",
-                     disabled: none) { Task { await store.toggleFlagged(uids: targets) } }
 
             Spacer(minLength: 12)
 
@@ -181,16 +169,71 @@ struct TopBar: View {
                 .padding(.trailing, 6)
             }
 
-            PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
-                store.showAssistant = true
+            if !showIconRow {
+                PillButton(title: "AI", icon: "sparkles", fill: Theme.mintSoft, tint: Theme.mint) {
+                    store.showAssistant = true
+                }
+                .help("AI-assistent (⌘K)")
             }
-            .help("AI-assistent (⌘K)")
+            WindowPanelButtons()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(blue ? Color(nsColor: NSColor(hex: 0x0F6CBD)) : Theme.canvas)
+        .environment(\.colorScheme, blue ? .dark : colorScheme)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: blue ? 0 : 1) }
+    }
+}
+
+/// Søkefeltet i lista, til høyre for mappenavnet. ⌘F hopper hit.
+struct ListSearchField: View {
+    @EnvironmentObject var store: MailStore
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5))
+                .foregroundColor(Theme.neutralText)
+            TextField("Søk", text: $store.searchText)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onSubmit { Task { await store.serverSearch(store.searchText) } }
+            if !store.searchText.isEmpty {
+                Button { store.searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .font(.system(size: 12.5))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .frame(minWidth: 90, maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(focused ? Theme.accent : Theme.line, lineWidth: focused ? 1.5 : 1))
+        .background(Button("") { focused = true }.keyboardShortcut("f").opacity(0))
+        .help("Skriv for å filtrere lista. Trykk ↩ for å søke i hele mappen på serveren.")
+    }
+}
+
+/// Avsenderpanel, ikonrad av/på og panelmeny – øverst til høyre i vinduet.
+struct WindowPanelButtons: View {
+    @AppStorage(Panels.contact) private var showContactPanel = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
+
+    var body: some View {
+        HStack(spacing: 2) {
             ToolIcon(icon: showContactPanel ? "person.crop.circle.fill" : "person.crop.circle",
                      help: showContactPanel ? "Skjul avsenderpanelet (⌥⌘4)" : "Vis avsenderpanelet (⌥⌘4)") {
                 showContactPanel.toggle()
             }
+            ToolIcon(icon: showIconRow ? "menubar.rectangle" : "rectangle",
+                     help: showIconRow ? "Skjul ikonraden (⌥⌘5)" : "Vis ikonraden (⌥⌘5)") {
+                showIconRow.toggle()
+            }
             Menu {
                 PanelToggles()
+                Divider()
+                DesignMenuItems()
             } label: {
                 Image(systemName: "rectangle.split.3x1")
                     .font(.system(size: 14))
@@ -201,9 +244,6 @@ struct TopBar: View {
             .frame(width: 32, height: 32)
             .help("Velg hvilke paneler som vises")
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(Theme.canvas)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
 
@@ -485,6 +525,9 @@ struct FolderPane: View {
             open(folder, in: a)
         }
         .modifier(FolderDropTarget(folder: folder, enabled: active))
+        .contextMenu {
+            FolderContextMenu(folder: folder, active: active) { open(folder, in: a) }
+        }
     }
 
     private var optionsMenu: some View {
@@ -631,7 +674,8 @@ struct MessageListPane: View {
                         .font(.system(size: 11))
                         .foregroundColor(Theme.neutralText)
                 }
-                Spacer()
+                .layoutPriority(1)
+                ListSearchField()
                 Button { store.threadsEnabled.toggle() } label: {
                     Image(systemName: store.threadsEnabled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                         .font(.system(size: 13))
@@ -757,35 +801,48 @@ struct MessageRow: View {
     /// Når en utsatt e-post kommer tilbake (vises i «Utsatt»).
     var snoozedUntil: Date? = nil
     @State private var hovering = false
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+
+    private var design: AppDesign { AppDesign.from(designRaw) }
+    private var compact: Bool { design.compact }
+    private var solid: Bool { selected && design.solidSelection }
 
     private var person: String {
         if !people.isEmpty { return people }
         return showRecipient ? "Til: " + MIME.displayName(from: message.to) : MIME.displayName(from: message.from)
     }
 
-    private var primary: Color { selected ? .white : .primary }
-    private var secondary: Color { selected ? Color.white.opacity(0.85) : Theme.neutralText }
+    private var primary: Color { solid ? .white : .primary }
+    private var secondary: Color { solid ? Color.white.opacity(0.85) : Theme.neutralText }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             // Venstre kolonne: blå prikk for ulest, ellers stjerne.
             ZStack {
                 if !message.seen {
-                    Circle().fill(selected ? Color.white : Theme.accent).frame(width: 9, height: 9)
+                    Circle().fill(solid ? Color.white : Theme.accent).frame(width: 9, height: 9)
                 } else if message.flagged {
                     Image(systemName: "star.fill")
                         .font(.system(size: 10))
-                        .foregroundColor(selected ? .white : Theme.folderColor(.flagged))
+                        .foregroundColor(Theme.folderColor(.flagged))
                 }
             }
-            .frame(width: 14, height: 18)
+            .frame(width: 14, height: compact ? 16 : 18)
+            .padding(.top, compact ? 4 : 10)
 
-            VStack(alignment: .leading, spacing: 2) {
+            if design.showsAvatars {
+                SenderAvatar(name: showRecipient ? MIME.displayName(from: message.to) : MIME.displayName(from: message.from),
+                             suspicious: assessment.level == .suspicious,
+                             size: compact ? 24 : 34)
+                    .padding(.top, compact ? 1 : 2)
+            }
+
+            VStack(alignment: .leading, spacing: compact ? 1 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if assessment.level == .suspicious {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
-                            .foregroundColor(selected ? .white : Theme.warn)
+                            .foregroundColor(Theme.warn)
                             .help("Mistenkelig avsender")
                     }
                     Text(person)
@@ -805,7 +862,7 @@ struct MessageRow: View {
                     if message.flagged && !message.seen {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10))
-                            .foregroundColor(selected ? .white : Theme.folderColor(.flagged))
+                            .foregroundColor(Theme.folderColor(.flagged))
                     }
                     if let d = message.date {
                         Text(Self.format(d))
@@ -814,29 +871,40 @@ struct MessageRow: View {
                             .fixedSize()
                     }
                 }
-                Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
-                    .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
-                    .foregroundColor(primary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !message.preview.isEmpty {
-                    Text(message.preview)
+                if compact {
+                    (Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
+                        .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
+                        .foregroundColor(message.seen || solid ? primary : Theme.accentText)
+                     + Text(message.preview.isEmpty ? "" : "   " + message.preview)
                         .font(.system(size: 11.5))
-                        .foregroundColor(secondary)
+                        .foregroundColor(secondary))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
+                        .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
+                        .foregroundColor(primary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if !message.preview.isEmpty {
+                        Text(message.preview)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 if let snoozedUntil {
                     Label("Tilbake \(LaterTimes.describe(snoozedUntil))", systemImage: "clock")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(selected ? .white : Theme.accent)
+                        .foregroundColor(Theme.accent)
                         .padding(.top, 1)
                 }
                 if let accountTag {
                     HStack(spacing: 4) {
-                        Circle().fill(selected ? Color.white : Theme.avatarColor(for: accountTag)).frame(width: 6, height: 6)
+                        Circle().fill(Theme.avatarColor(for: accountTag)).frame(width: 6, height: 6)
                         Text(accountTag)
                             .font(.system(size: 10.5))
                             .foregroundColor(secondary)
@@ -847,9 +915,12 @@ struct MessageRow: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 10)
+        .padding(.leading, compact ? 6 : 8).padding(.trailing, compact ? 12 : 14).padding(.vertical, compact ? 5 : 9)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .background(selected ? Theme.accent : (hovering ? Theme.hover : Theme.canvas))
+        .background(solid ? Theme.accent : (selected ? Theme.selection : (hovering ? Theme.hover : Theme.canvas)))
+        .overlay(alignment: .leading) {
+            if selected && !solid { Rectangle().fill(Theme.accent).frame(width: 3) }
+        }
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.line).frame(height: 1)
         }
@@ -1097,26 +1168,45 @@ struct MessageDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(message.attachments) { a in
-                        Button { AttachmentSaver.save(a) } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: AttachmentSaver.icon(for: a)).foregroundColor(Theme.accent)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(a.filename).font(.system(size: 12)).lineLimit(1)
-                                    Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
-                                        .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
+                        HStack(spacing: 0) {
+                            Button { AttachmentOpener.open(a) } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: AttachmentSaver.icon(for: a)).foregroundColor(Theme.accent)
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(a.filename).font(.system(size: 12)).lineLimit(1)
+                                        Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
+                                            .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
+                                    }
                                 }
+                                .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Klikk for å åpne vedlegget. Høyreklikk for flere valg.")
+                            Button { AttachmentOpener.quickLook(a) } label: {
+                                Image(systemName: "eye")
+                                    .foregroundColor(Theme.neutralText)
+                                    .frame(width: 22, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Hurtigvisning")
+                            Button { AttachmentSaver.save(a) } label: {
                                 Image(systemName: "arrow.down.circle")
                                     .foregroundColor(Theme.neutralText)
-                                    .padding(.leading, 2)
+                                    .frame(width: 24, height: 28)
+                                    .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                            .background(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
+                            .buttonStyle(.plain)
+                            .help("Lagre vedlegget …")
+                            .padding(.trailing, 4)
                         }
-                        .buttonStyle(.plain)
-                        .help("Klikk for å lagre vedlegget. Det åpnes ikke automatisk.")
+                        .background(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
                         .contextMenu {
-                            Button("Lagre «\(a.filename)» …") { AttachmentSaver.save(a) }
+                            Button("Åpne") { AttachmentOpener.open(a) }
+                            Button("Hurtigvisning") { AttachmentOpener.quickLook(a) }
+                            Divider()
+                            Button("Lagre som …") { AttachmentSaver.save(a) }
                             if message.attachments.count > 1 {
                                 Button("Lagre alle vedlegg …") { AttachmentSaver.saveAll(message.attachments) }
                             }
