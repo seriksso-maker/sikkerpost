@@ -112,8 +112,11 @@ struct TopBar: View {
     @FocusState private var searchFocused: Bool
     @AppStorage(Panels.contact) private var showContactPanel = true
     @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let blue = AppDesign.from(designRaw).blueTopBar
         let targets = store.actionUIDs
         let none = targets.isEmpty
         HStack(spacing: 2) {
@@ -211,8 +214,9 @@ struct TopBar: View {
             .help("Velg hvilke paneler som vises")
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(Theme.canvas)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .background(blue ? Color(nsColor: NSColor(hex: 0x0F6CBD)) : Theme.canvas)
+        .environment(\.colorScheme, blue ? .dark : colorScheme)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: blue ? 0 : 1) }
     }
 }
 

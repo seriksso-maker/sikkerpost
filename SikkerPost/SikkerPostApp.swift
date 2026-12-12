@@ -62,6 +62,7 @@ struct RootView: View {
     @EnvironmentObject var store: MailStore
     @EnvironmentObject var updater: UpdateChecker
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @State private var showSplash = true
 
     var body: some View {
         Group {
@@ -74,6 +75,17 @@ struct RootView: View {
         .id(designRaw)   // tegner alt på nytt med fargene til det nye utseendet
         .accentColor(Theme.accent)
         .tint(Theme.accent)
+        .overlay {
+            if showSplash {
+                SplashView()
+                    .transition(.opacity)
+                    .onTapGesture { withAnimation { showSplash = false } }
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            withAnimation(.easeOut(duration: 0.4)) { showSplash = false }
+        }
         .onAppear { AppDesign.applyAppearance(designRaw) }
         .onChange(of: designRaw) { AppDesign.applyAppearance($0) }
         .task {

@@ -17,6 +17,8 @@ enum AppDesign: String, CaseIterable, Identifiable {
     case sand
     /// Tett og alltid mørk, med fiolett aksent.
     case natt
+    /// Outlook-aktig: blått felt øverst, Outlook-blå farger, tette rader og ikonrad med tekst ved siden av.
+    case outlook
 
     var id: String { rawValue }
 
@@ -29,6 +31,7 @@ enum AppDesign: String, CaseIterable, Identifiable {
         case .skog: return "Skog (grønn)"
         case .sand: return "Sand (varm)"
         case .natt: return "Natt kompakt"
+        case .outlook: return "Outlook"
         }
     }
 
@@ -37,13 +40,15 @@ enum AppDesign: String, CaseIterable, Identifiable {
     var iconStyle: IconStyle {
         switch self {
         case .ren, .skog, .sand, .klassisk: return .labelsBelow
-        case .tett: return .labelsBeside
+        case .tett, .outlook: return .labelsBeside
         case .mork, .natt: return .iconsOnly
         }
     }
 
     /// Små rader med emne og forhåndsvisning på én linje.
-    var compact: Bool { self == .tett || self == .natt }
+    var compact: Bool { self == .tett || self == .natt || self == .outlook }
+    /// Blått felt øverst i vinduet (som Outlook).
+    var blueTopBar: Bool { self == .outlook }
     /// Navneboble i lista.
     var showsAvatars: Bool { self != .klassisk }
     /// Valgt rad helt farget med hvit tekst (ellers myk farge).
