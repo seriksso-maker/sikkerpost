@@ -224,8 +224,13 @@ final class AddressBook: ObservableObject {
         let list = contacts.values.filter { $0.sent > 0 || $0.received > 0 }.map { c -> Contact in
             var c = c; c.fromMac = false; return c
         }
-        if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+        // Skrives i bakgrunnen, så lista ikke hakker.
+        Self.saveQueue.async {
+            if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+        }
     }
+
+    private static let saveQueue = DispatchQueue(label: "MailPulse.addressbook.save", qos: .utility)
 }
 
 extension MIME {

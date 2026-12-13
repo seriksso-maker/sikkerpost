@@ -243,3 +243,29 @@ extension MailStore {
         return body
     }
 }
+
+// MARK: - Tall til oversikten
+
+/// Det tallene i oversikten og kategorilinja avhenger av. Er det uendret, brukes forrige svar.
+struct DerivedKey: Equatable {
+    let version: Int
+    let followUps: Int
+    let folder: String
+    let unified: Bool
+    let searching: Bool
+    let threads: Bool
+}
+
+extension MailStore {
+    /// Regner ut en verdi bare når lista (eller noe den avhenger av) er endret siden sist.
+    /// Oversikten tegnes på nytt ved hver lille endring i appen, så dette sparer mye arbeid.
+    func memoized<T>(_ name: String, _ compute: () -> T) -> T {
+        let key = DerivedKey(version: listVersion, followUps: FollowUpStore.shared.version,
+                             folder: selectedFolder.path, unified: unified, searching: aiFilter != nil,
+                             threads: threadsEnabled)
+        if let hit = derivedCache[name], hit.key == key, let value = hit.value as? T { return value }
+        let value = compute()
+        derivedCache[name] = (key, value)
+        return value
+    }
+}

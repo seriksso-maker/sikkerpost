@@ -43,6 +43,8 @@ final class MailStore: ObservableObject {
     var categoryCache: [UInt32: MailCategory] = [:]
     var assessmentCache: [UInt32: SafetyAssessment] = [:]
     var priorityCache: [UInt32: Priority] = [:]
+    /// Tall til oversikten og kategorilinja, regnet ut én gang per endring (se Performance.swift).
+    var derivedCache: [String: (key: DerivedKey, value: Any)] = [:]
     /// Siste liste i hver mappe (nøkkel: «e-post|mappe»), så mappen vises med en gang du går tilbake til den.
     /// Bare i minnet.
     var folderMessages: [String: [MessageSummary]] = [:]

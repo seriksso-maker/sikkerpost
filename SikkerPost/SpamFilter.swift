@@ -327,8 +327,17 @@ final class SpamFilter: ObservableObject {
     }
 
     private static func key(_ token: String) -> String {
-        SHA256.hash(data: Data(token.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        // Samme resultat som før (16 hex-tegn), men uten String(format:), som er tregt.
+        var out = [UInt8]()
+        out.reserveCapacity(16)
+        for b in SHA256.hash(data: Data(token.utf8)).prefix(8) {
+            out.append(hexDigits[Int(b >> 4)])
+            out.append(hexDigits[Int(b & 0x0F)])
+        }
+        return String(decoding: out, as: UTF8.self)
     }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
 
     private static func trainingID(for m: MessageSummary) -> String {
         let base = m.messageID.isEmpty ? "\(m.from)|\(m.subject)|\(m.date?.timeIntervalSince1970 ?? 0)" : m.messageID
@@ -374,9 +383,15 @@ final class SpamFilter: ObservableObject {
         }
         let stored = Stored(spamCount: spamCount, hamCount: hamCount, tokens: tokens, trained: trained,
                             bootstrapped: Array(bootstrapped), watermark: watermark)
-        guard let url = Self.fileURL, let data = try? JSONEncoder().encode(stored) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let url = Self.fileURL else { return }
+        // Gjøres i bakgrunnen (fila kan være stor), én om gangen og i riktig rekkefølge.
+        Self.saveQueue.async {
+            guard let data = try? JSONEncoder().encode(stored) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
+
+    private static let saveQueue = DispatchQueue(label: "MailPulse.spamfilter.save", qos: .utility)
 
     private func saveSenders() {
         UserDefaults.standard.set(Array(allowedSenders).sorted(), forKey: "spam.allowed.v1")
