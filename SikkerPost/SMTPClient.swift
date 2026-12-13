@@ -119,7 +119,15 @@ enum SMTPClient {
 
         // Autentisering – først nå, når forbindelsen garantert er kryptert.
         let authLine = caps.first { $0.uppercased().hasPrefix("AUTH") }?.uppercased() ?? ""
-        if authLine.contains("PLAIN") {
+        if account.usesGoogle {
+            let token = try await GoogleOAuth.accessToken(refreshToken: password)
+            do {
+                _ = try await command(conn, "AUTH XOAUTH2 \(GoogleOAuth.xoauth2(user: account.email, token: token))",
+                                      expect: 235, redact: true)
+            } catch {
+                throw MailError.server("Google godtok ikke innloggingen for sending. Fjern kontoen og logg inn med Google på nytt.")
+            }
+        } else if authLine.contains("PLAIN") {
             let token = Data("\0\(account.username)\0\(password)".utf8).base64EncodedString()
             _ = try await command(conn, "AUTH PLAIN \(token)", expect: 235, redact: true)
         } else if authLine.contains("LOGIN") {

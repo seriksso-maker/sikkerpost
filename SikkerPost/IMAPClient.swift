@@ -27,7 +27,13 @@ actor IMAPClient {
         let host = account.imapHost.lowercased()
         let client = IMAPClient(conn: conn, isGmail: host.hasSuffix("gmail.com") || host.hasSuffix("googlemail.com"))
         try await client.readGreeting()
-        try await client.login(username: account.username, password: password)
+        if account.usesGoogle {
+            // «password» er her refresh token fra Google-innloggingen.
+            let token = try await GoogleOAuth.accessToken(refreshToken: password)
+            try await client.authenticateXOAUTH2(user: account.email, token: token)
+        } else {
+            try await client.login(username: account.username, password: password)
+        }
         return client
     }
 
@@ -43,6 +49,25 @@ actor IMAPClient {
             throw MailError.invalidInput("Brukernavn og passord kan bare inneholde vanlige tegn (A–Z, 0–9 osv.). Bruk et app-passord.")
         }
         _ = try await command("LOGIN \(quote(username)) \(quote(password))", redactInErrors: true)
+    }
+
+    /// Innlogging med Google (SASL XOAUTH2, med svaret direkte i kommandoen).
+    private func authenticateXOAUTH2(user: String, token: String) async throws {
+        tagCounter += 1
+        let tag = String(format: "A%04d", tagCounter)
+        try await conn.write("\(tag) AUTHENTICATE XOAUTH2 \(GoogleOAuth.xoauth2(user: user, token: token))\r\n")
+        while true {
+            let line = try await conn.readLine()
+            if line.hasPrefix("+") {
+                // Feil: serveren sender detaljer og venter på en tom linje før den svarer NO.
+                try await conn.write("\r\n")
+                continue
+            }
+            if line.hasPrefix(tag + " ") {
+                if line.dropFirst(tag.count + 1).uppercased().hasPrefix("OK") { return }
+                throw MailError.server("Google godtok ikke innloggingen. Fjern kontoen og logg inn med Google på nytt.")
+            }
+        }
     }
 
     func logout() async {

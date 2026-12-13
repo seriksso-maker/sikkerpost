@@ -11,6 +11,10 @@ struct Account: Codable, Equatable {
     var smtpPort: Int = 465          // 465 = implisitt TLS, 587 = STARTTLS (påkrevd)
     /// Signaturen som settes inn nederst i nye e-poster fra denne kontoen.
     var signature: String? = nil
+    /// Innloggingsmåte: nil = passord/app-passord, "google" = Logg inn med Google (refresh token i nøkkelringen).
+    var auth: String? = nil
+
+    var usesGoogle: Bool { auth == GoogleOAuth.authKind }
 
     /// Den gamle nøkkelen fra da appen bare hadde én konto. Leses én gang og flyttes over.
     static let defaultsKey = "account.v1"
@@ -58,7 +62,7 @@ struct Provider: Identifiable, Hashable {
     static let all: [Provider] = [
         Provider(id: "gmail", name: "Gmail", imapHost: "imap.gmail.com", imapPort: 993,
                  smtpHost: "smtp.gmail.com", smtpPort: 465,
-                 note: "Krever totrinnsbekreftelse og et «app-passord» fra myaccount.google.com/apppasswords."),
+                 note: "Logg inn med Google (anbefalt), eller bruk et «app-passord» fra myaccount.google.com/apppasswords (krever totrinnsbekreftelse)."),
         Provider(id: "icloud", name: "iCloud", imapHost: "imap.mail.me.com", imapPort: 993,
                  smtpHost: "smtp.mail.me.com", smtpPort: 587,
                  note: "Lag et app-spesifikt passord på account.apple.com."),

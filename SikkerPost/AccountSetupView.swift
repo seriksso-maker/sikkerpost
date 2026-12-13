@@ -42,6 +42,10 @@ struct AccountSetupView: View {
                 }
                 Text(provider.note).font(.callout).foregroundStyle(.secondary)
 
+                if provider.id == "gmail" {
+                    GoogleSignInSection(name: name, email: email, error: $error, busy: $busy)
+                }
+
                 TextField("Navn (vises for mottakere)", text: $name)
                 TextField("E-postadresse", text: $email)
                 TextField("Brukernavn (vanligvis e-postadressen)", text: $username, prompt: Text(email))
