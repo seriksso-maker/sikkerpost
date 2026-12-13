@@ -13,7 +13,7 @@ import SwiftUI
 enum GoogleOAuth {
     static let authKind = "google"
     /// Klient-ID av typen «iOS» fra Google Cloud (ingen hemmelighet). Kan også limes inn i appen.
-    static let builtInClientID = ""
+    static let builtInClientID = "670406307674-kl0gjg48up06uoo2jk80jpr0ea9hatt2.apps.googleusercontent.com"
     static let clientIDKey = "google.clientID.v1"
 
     static var clientID: String {
