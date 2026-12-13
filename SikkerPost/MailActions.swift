@@ -87,7 +87,10 @@ extension MailStore {
         selection = Set(all)
     }
 
-    func message(_ uid: UInt32) -> MessageSummary? { messages.first { $0.uid == uid } }
+    func message(_ uid: UInt32) -> MessageSummary? {
+        guard let i = messageIndex[uid], i < messages.count, messages[i].uid == uid else { return nil }
+        return messages[i]
+    }
 
     /// Er minst én av e-postene ulest? Da blir knappen «Merk som lest», ellers «Merk som ulest».
     func anyUnread(_ uids: [UInt32]) -> Bool { uids.contains { message($0)?.seen == false } }
@@ -247,9 +250,8 @@ extension MailStore {
                 await updateUnreadCounts(using: client)
             } else {
                 var perFolder = otherUnreadCounts[account.email] ?? [:]
-                for f in folderCache[account.email] ?? [.inbox] {
-                    if let n = try? await client.unseenCount(f.path) { perFolder[f.path] = n }
-                }
+                let paths = (folderCache[account.email] ?? [.inbox]).map(\.path)
+                for (path, n) in (try? await client.unseenCounts(paths)) ?? [:] { perFolder[path] = n }
                 otherUnreadCounts[account.email] = perFolder
                 let inbox = folderCache[account.email]?.first { $0.kind == .inbox }?.path ?? "INBOX"
                 if let n = perFolder[inbox] { otherInboxUnread[account.email] = n }
@@ -264,10 +266,8 @@ extension MailStore {
 
     /// Antall uleste i hver mappe. Feiler én mappe, hoppes den bare over.
     func updateUnreadCounts(using client: IMAPClient) async {
-        var counts: [String: Int] = [:]
-        for f in folders {
-            if let n = try? await client.unseenCount(f.path) { counts[f.path] = n }
-        }
+        // Alle mappene spørres på én gang (før: én og én, som tok lang tid med mange mapper).
+        guard let counts = try? await client.unseenCounts(folders.map(\.path)) else { return }
         unreadCounts = counts
         if let inbox = folders.first(where: { $0.kind == .inbox }), let n = counts[inbox.path] {
             inboxUnread = n

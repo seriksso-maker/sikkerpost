@@ -106,6 +106,8 @@ struct MessageSummary: Identifiable, Hashable {
     var inReplyTo: String = ""
     var references: String = ""
     var gmThreadID: UInt64? = nil
+    /// Størrelsen på hele e-posten i byte (RFC822.SIZE). 0 = ukjent.
+    var size: Int = 0
     var id: UInt32 { uid }
     var realUID: UInt32 { serverUID == 0 ? uid : serverUID }
 }

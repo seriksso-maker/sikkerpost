@@ -156,10 +156,20 @@ extension MailStore {
         }
         if let data = try? JSONEncoder().encode(map) { UserDefaults.standard.set(data, forKey: Self.senderCategoriesKey) }
         Self.senderCategoryCache = map
+        invalidateListCaches()
         objectWillChange.send()
     }
 
     func category(of m: MessageSummary) -> MailCategory {
+        // Huskes per e-post til lista eller kategoriene endres (kalles for hver rad hver gang lista tegnes).
+        let same = message(m.uid)?.from == m.from
+        if same, let c = categoryCache[m.uid] { return c }
+        let c = computeCategory(of: m)
+        if same { categoryCache[m.uid] = c }
+        return c
+    }
+
+    private func computeCategory(of m: MessageSummary) -> MailCategory {
         let addr = MIME.address(from: m.from).lowercased()
         if let own = senderCategories[addr] { return own }
         let personal = knownSenders.contains(addr) || trustedSenders.contains(addr)

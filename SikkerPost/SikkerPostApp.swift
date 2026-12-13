@@ -83,8 +83,9 @@ struct RootView: View {
             }
         }
         .task {
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
-            withAnimation(.easeOut(duration: 0.4)) { showSplash = false }
+            // Kort oppstartsbilde: e-posten hentes i bakgrunnen imens, så appen er klar når bildet forsvinner.
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            withAnimation(.easeOut(duration: 0.25)) { showSplash = false }
         }
         .onAppear { AppDesign.applyAppearance(designRaw) }
         .onChange(of: designRaw) { AppDesign.applyAppearance($0) }

@@ -64,7 +64,8 @@ final class NewMailWatcher {
         var delay: UInt64 = 10
         while !Task.isCancelled {
             do {
-                let client = try await IMAPClient.connect(account: account, password: try Keychain.password(for: account.email))
+                // Egen forbindelse (ikke fra bassenget), siden den står og venter på ny e-post hele tiden.
+                let client = try await IMAPClient.connectDedicated(account: account, password: try Keychain.password(for: account.email))
                 clients[account.email] = client
                 let canIdle = await client.supportsIdle()
                 delay = 10
