@@ -4,6 +4,8 @@ struct AccountSetupView: View {
     @EnvironmentObject var store: MailStore
     /// true når skjemaet åpnes for å legge til en konto nummer to (eller flere).
     var inSheet = false
+    /// Når skjemaet vises fra Innstillinger: lukker arket der.
+    var onDone: (() -> Void)? = nil
 
     @State private var provider = Provider.all[0]
     @State private var name = ""
@@ -73,7 +75,7 @@ struct AccountSetupView: View {
 
                 HStack {
                     if inSheet {
-                        Button("Avbryt") { store.showAddAccount = false }
+                        Button("Avbryt") { if let onDone { onDone() } else { store.showAddAccount = false } }
                             .keyboardShortcut(.cancelAction)
                             .disabled(busy)
                     }

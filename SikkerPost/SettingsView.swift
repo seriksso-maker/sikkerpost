@@ -15,6 +15,8 @@ struct SettingsView: View {
         TabView {
             general
                 .tabItem { Label("Generelt", systemImage: "gearshape") }
+            AccountsSettings()
+                .tabItem { Label("Kontoer", systemImage: "person.crop.circle") }
             SignatureSettings()
                 .tabItem { Label("Signatur", systemImage: "signature") }
             SendingSettings()
@@ -30,7 +32,7 @@ struct SettingsView: View {
             EncryptionSettings()
                 .tabItem { Label("Kryptering", systemImage: "lock") }
         }
-        .frame(width: 680)
+        .frame(width: 740)
     }
 
     private var general: some View {

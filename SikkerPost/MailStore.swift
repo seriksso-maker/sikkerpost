@@ -750,3 +750,25 @@ final class MailStore: ObservableObject {
         return msg
     }
 }
+
+extension MailStore {
+    /// Fjerner en hvilken som helst konto (fra Innstillinger → Kontoer). Passordet slettes fra nøkkelringen.
+    func removeAccount(email: String) {
+        if account?.email == email { signOut(); return }
+        Keychain.deletePassword(for: email)
+        accounts.removeAll { $0.email == email }
+        Account.saveAll(accounts)
+        watcher.sync(accounts: accounts)
+        folderCache[email] = nil
+        otherUnreadCounts[email] = nil
+        otherInboxUnread[email] = nil
+    }
+
+    /// Endrer navnet som vises for mottakerne.
+    func setDisplayName(_ name: String, for email: String) {
+        guard let i = accounts.firstIndex(where: { $0.email == email }) else { return }
+        accounts[i].displayName = name
+        Account.saveAll(accounts)
+        if account?.email == email { account?.displayName = name }
+    }
+}
