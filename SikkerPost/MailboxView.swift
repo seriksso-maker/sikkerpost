@@ -477,10 +477,24 @@ struct FolderPane: View {
         let all = folders(of: a)
         let main = all.filter { $0.kind != .other }
         let others = all.filter { $0.kind == .other }
+        let index = store.accounts.firstIndex { $0.email == a.email } ?? 0
         AccountHeaderRow(account: a, active: active, expanded: expanded,
                          unread: active ? store.inboxUnread : (store.otherInboxUnread[a.email] ?? 0)) {
             if collapsedAccounts.contains(a.email) { collapsedAccounts.remove(a.email) }
             else { collapsedAccounts.insert(a.email) }
+        }
+        .onDrag { NSItemProvider(object: (MailStore.accountDragPrefix + a.email) as NSString) }
+        .modifier(AccountDropTarget(email: a.email))
+        .contextMenu {
+            Button("Flytt opp") { store.moveAccount(email: a.email, by: -1) }
+                .disabled(index == 0)
+            Button("Flytt ned") { store.moveAccount(email: a.email, by: 1) }
+                .disabled(index >= store.accounts.count - 1)
+            Divider()
+            Button("Flytt øverst") { store.moveAccount(email: a.email, to: 0) }
+                .disabled(index == 0)
+            Button("Flytt nederst") { store.moveAccount(email: a.email, to: store.accounts.count - 1) }
+                .disabled(index >= store.accounts.count - 1)
         }
         if expanded {
             VStack(alignment: .leading, spacing: 1) {
@@ -601,6 +615,33 @@ struct FolderPane: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Kontoinnstillinger")
+    }
+}
+
+/// Kontooverskriften tar imot en annen konto som dras dit: den legges på denne kontoens plass.
+private struct AccountDropTarget: ViewModifier {
+    @EnvironmentObject var store: MailStore
+    let email: String
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.accent).frame(height: 2).opacity(targeted ? 1 : 0)
+            }
+            .onDrop(of: [UTType.plainText], isTargeted: $targeted) { providers in
+                guard let provider = providers.first else { return false }
+                _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                    guard let text = object as? String, text.hasPrefix(MailStore.accountDragPrefix) else { return }
+                    let dragged = String(text.dropFirst(MailStore.accountDragPrefix.count))
+                    DispatchQueue.main.async {
+                        guard dragged != email,
+                              let to = store.accounts.firstIndex(where: { $0.email == email }) else { return }
+                        withAnimation(.easeInOut(duration: 0.15)) { store.moveAccount(email: dragged, to: to) }
+                    }
+                }
+                return true
+            }
     }
 }
 

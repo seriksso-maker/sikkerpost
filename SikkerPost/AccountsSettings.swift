@@ -7,6 +7,8 @@ struct AccountsSettings: View {
     @State private var confirmRemove: String?
     @State private var adding = false
 
+    private var selectedIndex: Int? { store.accounts.firstIndex { $0.email == selected } }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 6) {
@@ -21,8 +23,12 @@ struct AccountsSettings: View {
                         }
                         .tag(a.email)
                     }
+                    .onMove { store.moveAccounts(fromOffsets: $0, toOffset: $1) }
                 }
-                .frame(width: 200, height: 380)
+                .frame(width: 200, height: 362)
+                Text("Dra kontoene for å endre rekkefølgen.")
+                    .font(.system(size: 10.5)).foregroundColor(Theme.muted)
+                    .frame(width: 200, alignment: .leading)
                 HStack {
                     Button { adding = true } label: { Image(systemName: "plus") }
                         .help("Legg til konto")
@@ -30,6 +36,12 @@ struct AccountsSettings: View {
                         .disabled(selected == nil)
                         .help("Fjern kontoen")
                     Spacer()
+                    Button { if let e = selected { store.moveAccount(email: e, by: -1) } } label: { Image(systemName: "chevron.up") }
+                        .disabled(selectedIndex == nil || selectedIndex == 0)
+                        .help("Flytt kontoen opp")
+                    Button { if let e = selected { store.moveAccount(email: e, by: 1) } } label: { Image(systemName: "chevron.down") }
+                        .disabled(selectedIndex == nil || selectedIndex == store.accounts.count - 1)
+                        .help("Flytt kontoen ned")
                 }
                 .buttonStyle(.borderless)
             }

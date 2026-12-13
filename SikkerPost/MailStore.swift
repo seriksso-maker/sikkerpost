@@ -849,6 +849,36 @@ extension MailStore {
         otherInboxUnread[email] = nil
     }
 
+    /// Flytter en konto til en ny plass i lista (sidepanelet, Innstillinger og kontovelgere). Rekkefølgen huskes.
+    func moveAccount(email: String, to newIndex: Int) {
+        guard let from = accounts.firstIndex(where: { $0.email == email }) else { return }
+        let target = max(0, min(newIndex, accounts.count - 1))
+        guard from != target else { return }
+        let a = accounts.remove(at: from)
+        accounts.insert(a, at: target)
+        Account.saveAll(accounts)
+    }
+
+    /// Flytter en konto ett hakk opp (-1) eller ned (+1).
+    func moveAccount(email: String, by offset: Int) {
+        guard let i = accounts.firstIndex(where: { $0.email == email }) else { return }
+        moveAccount(email: email, to: i + offset)
+    }
+
+    /// For List.onMove i Innstillinger → Kontoer.
+    func moveAccounts(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var list = accounts
+        let moving = source.sorted().map { list[$0] }
+        for i in source.sorted(by: >) { list.remove(at: i) }
+        let insertAt = destination - source.filter { $0 < destination }.count
+        list.insert(contentsOf: moving, at: max(0, min(insertAt, list.count)))
+        guard list.map(\.email) != accounts.map(\.email) else { return }
+        accounts = list
+        Account.saveAll(accounts)
+    }
+
+    static let accountDragPrefix = "mailpulse-account\n"
+
     /// Endrer navnet som vises for mottakerne.
     func setDisplayName(_ name: String, for email: String) {
         guard let i = accounts.firstIndex(where: { $0.email == email }) else { return }
