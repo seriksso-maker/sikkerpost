@@ -9,6 +9,8 @@ struct ComposeView: View {
     @State private var autosave: Task<Void, Never>?
     @State private var confirmDiscard = false
     @State private var pickTime = false
+    @State private var showQuote = false
+    @StateObject private var richText = RichTextController()
 
     private var canSend: Bool {
         !sending && !store.draft.to.trimmingCharacters(in: .whitespaces).isEmpty
@@ -103,10 +105,17 @@ struct ComposeView: View {
                     .background(Theme.warnSoft)
             }
 
-            TextEditor(text: $store.draft.body)
-                .font(.system(size: 13.5))
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .frame(minHeight: 280)
+            FormatBar(controller: richText)
+            Divider()
+            RichTextEditor(text: $store.draft.rich, controller: richText)
+                .frame(minHeight: 220)
+
+            if let quote = store.draft.quoteHTML {
+                QuotedSection(html: quote, expanded: $showQuote) {
+                    store.draft.quoteHTML = nil
+                    store.draft.quoteText = nil
+                }
+            }
         }
         .background(Theme.canvas)
         .frame(minWidth: 640, minHeight: 480)
@@ -209,6 +218,45 @@ private struct FieldRow<Field: View>: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             Divider().padding(.leading, 14)
+        }
+    }
+}
+
+/// Sitatet (eller den videresendte e-posten) under teksten din. Vises trygt, uten bilder fra nettet.
+private struct QuotedSection: View {
+    let html: String
+    @Binding var expanded: Bool
+    let onRemove: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    Label(expanded ? "Skjul original-e-posten" : "Vis original-e-posten",
+                          systemImage: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.neutralText)
+                }
+                .buttonStyle(.plain)
+                .help("Original-e-posten sendes med formatering under teksten din")
+                Text("sendes med under teksten din")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Theme.neutralText.opacity(0.8))
+                Spacer()
+                Button("Ikke ta med", action: onRemove)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.neutralText)
+                    .help("Send uten original-e-posten")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            if expanded {
+                SafeHTMLView(html: html)
+                    .frame(height: 240)
+            }
         }
     }
 }
