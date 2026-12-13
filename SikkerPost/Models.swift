@@ -129,6 +129,8 @@ struct MessageBody {
     var authResults: String = ""
     /// Kontoen e-posten ble hentet fra. Svar sendes fra denne kontoen.
     var accountEmail: String = ""
+    /// Kalenderinvitasjon (text/calendar) i e-posten, hvis den har en.
+    var calendar: String? = nil
 }
 
 /// En mappe på e-postserveren.

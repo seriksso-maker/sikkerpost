@@ -183,6 +183,12 @@ enum MIME {
         let decoded = decodeTransfer(body.data(using: .isoLatin1) ?? Data(body.utf8), encoding: encoding)
         let isAttachment = disposition == "attachment" || (filename != nil && !type.hasPrefix("text/"))
 
+        if type == "text/calendar" || type == "application/ics"
+            || (filename?.lowercased().hasSuffix(".ics") ?? false) {
+            if result.calendar == nil { result.calendar = decodeText(decoded, charset: params["charset"] ?? "utf-8") }
+            // En invitasjon uten filnavn er ikke et vedlegg; med filnavn vises den også som vedlegg.
+            guard filename != nil else { return }
+        }
         if !isAttachment && type == "text/plain" && result.plainText == nil {
             result.plainText = decodeText(decoded, charset: params["charset"])
         } else if !isAttachment && type == "text/html" && result.html == nil {

@@ -65,6 +65,9 @@ struct ConversationHeader: View {
                     if let f { proxy.scrollTo(f) }
                 }
             }
+            if store.conversation.count > 1 {
+                ThreadSummaryBar()
+            }
         }
         .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
     }

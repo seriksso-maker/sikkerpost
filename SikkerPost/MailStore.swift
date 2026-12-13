@@ -57,6 +57,10 @@ final class MailStore: ObservableObject {
     @Published var selection: Set<UInt32> = []
     /// Treff fra AI-assistentens søk. Lista viser bare disse til filteret fjernes.
     @Published var aiFilter: AIFilter?
+    /// Kategorien som vises i innboksen (nil = alle).
+    @Published var categoryFilter: MailCategory?
+    /// Regel som lages fra høyreklikkmenyen («Lag regel …»).
+    @Published var ruleDraft: MailRule?
     /// Det siste søket med filtre (fylles inn igjen neste gang filtervinduet åpnes).
     @Published var lastSearch: SearchCriteria?
     @Published var currentMessage: MessageBody?
@@ -345,6 +349,7 @@ final class MailStore: ObservableObject {
         }
         selectedFolder = folder
         aiFilter = nil
+        categoryFilter = nil
         messages = []
         selectedUID = nil
         currentMessage = nil
@@ -449,11 +454,16 @@ final class MailStore: ObservableObject {
         }
         guard threadsEnabled else {
             var list = messages
+            if categoriesActive, let cat = categoryFilter {
+                list = list.filter { category(of: $0) == cat || $0.uid == selectedUID }
+            }
             if unreadOnly { list = list.filter { !$0.seen || $0.uid == selectedUID } }
             return list.filter(matches)
         }
         var out: [MessageSummary] = []
+        let cat = categoriesActive ? categoryFilter : nil
         for m in messages where (threads.rep[m.uid] ?? m.uid) == m.uid {
+            if let cat, category(of: m) != cat, m.uid != selectedUID { continue }
             let members = (threads.members[m.uid] ?? [m.uid]).compactMap { message($0) }
             if unreadOnly && !members.contains(where: { !$0.seen || $0.uid == selectedUID }) { continue }
             if !q.isEmpty && !members.contains(where: matches) { continue }

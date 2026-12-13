@@ -14,6 +14,8 @@ struct OutgoingMessage {
     var messageID: String? = nil
     /// HTML-utgaven. Når den finnes sendes både tekst og HTML (multipart/alternative).
     var html: String? = nil
+    /// Svar på en kalenderinvitasjon (iCalendar, METHOD:REPLY). Sendes som text/calendar ved siden av teksten.
+    var calendar: String? = nil
 }
 
 /// En fil som skal sendes med e-posten. Holdes bare i minnet til e-posten er sendt.
@@ -146,7 +148,13 @@ enum SMTPClient {
         // Selve teksten: bare tekst, eller tekst + HTML (programmet hos mottakeren velger).
         let mainHeaders: String
         let mainBody: String
-        if let html = m.html, !html.isEmpty {
+        if let ics = m.calendar, !ics.isEmpty {
+            let alt = "mailpulse-cal-" + UUID().uuidString
+            mainHeaders = "Content-Type: multipart/alternative; boundary=\"\(alt)\""
+            mainBody = "--\(alt)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text
+                + "\r\n--\(alt)\r\nContent-Type: text/calendar; method=REPLY; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                + base64Lines(Data(ics.utf8)) + "\r\n--\(alt)--"
+        } else if let html = m.html, !html.isEmpty {
             let alt = "mailpulse-alt-" + UUID().uuidString
             let htmlData = Data(html.replacingOccurrences(of: "\r\n", with: "\n")
                                     .replacingOccurrences(of: "\n", with: "\r\n").utf8)

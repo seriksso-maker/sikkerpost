@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Panels.contact) private var showContact = true
     @AppStorage(AppDesign.key) private var design = AppDesign.ren.rawValue
     @AppStorage(AppDesign.iconRowKey) private var iconRow = true
+    @AppStorage(MailStore.categoriesKey) private var categories = true
 
     var body: some View {
         TabView {
@@ -20,12 +21,14 @@ struct SettingsView: View {
                 .tabItem { Label("Varsler og sending", systemImage: "bell") }
             SpamSettings()
                 .tabItem { Label("Spam", systemImage: "xmark.bin") }
+            RulesSettings()
+                .tabItem { Label("Regler", systemImage: "arrow.triangle.branch") }
             TemplateSettings()
                 .tabItem { Label("Maler", systemImage: "text.badge.plus") }
             AddressBookSettings()
                 .tabItem { Label("Adressebok", systemImage: "person.2") }
         }
-        .frame(width: 560)
+        .frame(width: 600)
     }
 
     private var general: some View {
@@ -62,6 +65,7 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Vis e-post som samtaler (tråder)", isOn: $store.threadsEnabled)
+                Toggle("Sorter innboksen i kategorier (Viktig, Nyhetsbrev, Kvitteringer …)", isOn: $categories)
                 Toggle("Åpne e-post i eget vindu ved klikk", isOn: $store.openInWindow)
                 Toggle("Last ned bilder automatisk i all e-post", isOn: Binding(
                     get: { store.imagesAlwaysAll },
@@ -72,6 +76,7 @@ struct SettingsView: View {
         }
         .groupedFormIfAvailable()
         .padding(.vertical, 8)
+        .onChange(of: categories) { _ in store.objectWillChange.send() }
         .onChange(of: showList) { on in
             if !on { showReader = true }   // ellers blir vinduet tomt
         }

@@ -51,6 +51,18 @@ struct MailboxView: View {
         .sheet(isPresented: $store.showCompose) { ComposeView() }
         .sheet(isPresented: $store.showAssistant) { AssistantView() }
         .sheet(isPresented: $store.showScheduledList) { ScheduledListView() }
+        .sheet(item: $store.ruleDraft) { rule in
+            RuleEditor(rule: rule) { saved in
+                RuleStore.shared.rules.append(saved)
+                store.ruleDraft = nil
+                Task {
+                    if let a = store.account(email: saved.account) {
+                        let n = await store.runRulesNow(for: a)
+                        if n > 0 { store.showToast("Regelen ble brukt på \(n) e-poster i innboksen.") }
+                    }
+                }
+            } onCancel: { store.ruleDraft = nil }
+        }
         .sheet(item: $store.snoozeRequest) { req in
             LaterPickerSheet(title: "Utsett til", actionTitle: "Utsett") { date in
                 Task { await store.snooze(uids: req.uids, until: date) }
@@ -696,6 +708,7 @@ struct MessageListPane: View {
             Divider()
 
             AIFilterBanner()
+            CategoryBar()
             let groups = DateGroup.group(store.visibleMessages)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -1103,6 +1116,10 @@ struct MessageDetailView: View {
             }
 
             header
+            if let ics = message.calendar, let invite = CalendarInvite.parse(ics) {
+                InviteCard(invite: invite, message: message)
+                    .padding(.horizontal, 20).padding(.top, 10)
+            }
             EmailAIBar(message: message, onReply: { text in
                 compose {
                     store.reply(to: message)
