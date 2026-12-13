@@ -70,3 +70,7 @@ Du trenger **Xcode** (gratis i App Store) og macOS 13 eller nyere.
 | `SafeHTMLView.swift` | Trygg visning av HTML-e-post |
 | `MailStore.swift` | Appens tilstand |
 | `*View.swift`, `SikkerPostApp.swift` | Skjermbildene |
+
+## Webmail
+
+Mappen [`webmail/`](webmail/) inneholder MailPulse Web, en webmail-versjon av appen. Se [webmail/README.md](webmail/README.md).
