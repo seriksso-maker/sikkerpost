@@ -21,6 +21,8 @@ struct ComposeView: View {
             HStack(spacing: 10) {
                 Button { Task { await send() } } label: {
                     Label("Send", systemImage: "paperplane.fill")
+                        .lineLimit(1)
+                        .fixedSize()
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 14).padding(.vertical, 6)
@@ -37,23 +39,34 @@ struct ComposeView: View {
 
                 Button { store.draft.attachments += OutgoingAttachment.pick() } label: {
                     Label("Legg ved", systemImage: "paperclip")
+                        .lineLimit(1)
+                        .fixedSize()
                         .font(.system(size: 13))
                         .foregroundColor(Theme.neutralText)
                 }
                 .buttonStyle(.plain)
                 .help("Legg ved filer (eller dra filer inn i vinduet)")
 
+                TemplateMenu(recipient: store.draft.to, currentText: store.draft.body) { text in
+                    richText.insertText(text)
+                }
+
+                SMIMEToggles()
+
                 if sending { ProgressView().controlSize(.small) }
                 Spacer()
                 if let status = store.draftStatus {
                     Text(status)
+                        .layoutPriority(-1)
                         .font(.system(size: 11.5))
                         .foregroundColor(Theme.neutralText)
                         .lineLimit(1)
                         .help(status)
                 }
                 CheckLine(text: "Sendes kryptert", color: Theme.good)
+                    .fixedSize()
                 Button("Forkast") { discard() }
+                    .fixedSize()
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -80,10 +93,10 @@ struct ComposeView: View {
                 }
             }
             FieldRow(label: "Til") {
-                TextField("", text: $store.draft.to, prompt: Text("navn@eksempel.no, …"))
+                RecipientField(text: $store.draft.to, placeholder: "Skriv navn eller adresse …")
             }
             FieldRow(label: "Kopi") {
-                TextField("", text: $store.draft.cc)
+                RecipientField(text: $store.draft.cc)
             }
             FieldRow(label: "Emne") {
                 TextField("", text: $store.draft.subject, prompt: Text("Legg til et emne"))
@@ -118,7 +131,9 @@ struct ComposeView: View {
             }
         }
         .background(Theme.canvas)
-        .frame(minWidth: 640, minHeight: 480)
+        .frame(minWidth: 560, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
+        .onReceive(NotificationCenter.default.publisher(for: ComposeWindow.requestClose)) { _ in discard() }
+        .onChange(of: store.draft.subject) { ComposeWindow.setTitle($0) }
         .onChange(of: store.draft) { d in scheduleAutosave(d) }
         .onDisappear { autosave?.cancel() }
         .confirmationDialog("Vil du ta vare på utkastet?", isPresented: $confirmDiscard) {
@@ -207,7 +222,7 @@ private struct FieldRow<Field: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 Text(label)
                     .font(.system(size: 12.5))
                     .foregroundColor(Theme.neutralText)

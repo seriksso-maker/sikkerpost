@@ -5,13 +5,13 @@ import AppKit
 /// Alle farger har en lys og en mørk variant som følger Macens innstilling.
 enum Theme {
     // Lyst og luftig: hvitt arbeidsområde, varmt lysegrått sidepanel, blå og mintgrønn aksent.
-    static let accent = designed(light: 0x2563EB, dark: 0x60A5FA, skog: (0x15803D, 0x4ADE80), sand: (0xC2410C, 0xFB923C), natt: (0x6D28D9, 0xA78BFA), outlook: (0x0F6CBD, 0x479EF5))
-    static let accentSoft = designed(light: 0xE8F1FD, dark: 0x1E3354, skog: (0xE3F3E8, 0x173A24), sand: (0xFBEADB, 0x45301D), natt: (0xEDE7FB, 0x2E2450), outlook: (0xEBF3FC, 0x1B3A5C))
-    static let accentText = designed(light: 0x1D4ED8, dark: 0x9CC3FF, skog: (0x166534, 0x86EFAC), sand: (0x9A3412, 0xFDBA74), natt: (0x5B21B6, 0xC4B5FD), outlook: (0x0F548C, 0x8CC2FA))
+    static let accent = designed(light: 0x2563EB, dark: 0x60A5FA, skog: (0x15803D, 0x4ADE80), sand: (0xC2410C, 0xFB923C), natt: (0x6D28D9, 0xA78BFA), outlook: (0x0F6CBD, 0x479EF5), glod: 0xF59E0B)
+    static let accentSoft = designed(light: 0xE8F1FD, dark: 0x1E3354, skog: (0xE3F3E8, 0x173A24), sand: (0xFBEADB, 0x45301D), natt: (0xEDE7FB, 0x2E2450), outlook: (0xEBF3FC, 0x1B3A5C), glod: 0x3A2A0E)
+    static let accentText = designed(light: 0x1D4ED8, dark: 0x9CC3FF, skog: (0x166534, 0x86EFAC), sand: (0x9A3412, 0xFDBA74), natt: (0x5B21B6, 0xC4B5FD), outlook: (0x0F548C, 0x8CC2FA), glod: 0xFBBF24)
     static let mint        = dynamic(light: 0x0F8A5F, dark: 0x4ADE9F)
     static let mintSoft    = dynamic(light: 0xE3F6EE, dark: 0x163A2C)
-    static let selection = designed(light: 0xE3EDFB, dark: 0x263C5C, skog: (0xDDF0E3, 0x1E4A2E), sand: (0xF6E3D0, 0x4A3322), natt: (0xE7E0FA, 0x342A5C), outlook: (0xCFE4FA, 0x24456B))
-    static let hover = designed(light: 0xF2F2F0, dark: 0x2C2C2C, skog: (0xEEF3EF, 0x29312B), sand: (0xF3ECDF, 0x332E27), natt: (0xF1F0F7, 0x25252F), outlook: (0xEDEBE9, 0x333333))
+    static let selection = designed(light: 0xE3EDFB, dark: 0x263C5C, skog: (0xDDF0E3, 0x1E4A2E), sand: (0xF6E3D0, 0x4A3322), natt: (0xE7E0FA, 0x342A5C), outlook: (0xCFE4FA, 0x24456B), glod: 0x2B2214)
+    static let hover = designed(light: 0xF2F2F0, dark: 0x2C2C2C, skog: (0xEEF3EF, 0x29312B), sand: (0xF3ECDF, 0x332E27), natt: (0xF1F0F7, 0x25252F), outlook: (0xEDEBE9, 0x333333), glod: 0x1E1F23)
     static let good        = dynamic(light: 0x15803D, dark: 0x4ADE80)
     static let warn        = dynamic(light: 0xC2410C, dark: 0xFB923C)
     static let warnSoft    = dynamic(light: 0xFFF5DB, dark: 0x3D3214)
@@ -21,11 +21,11 @@ enum Theme {
     static let neutralText = dynamic(light: 0x6B6B6B, dark: 0xA8A8A8)
     static let muted       = dynamic(light: 0xA3A3A3, dark: 0x707070)
     static let ribbon      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
-    static let ribbonRow = designed(light: 0xFBFBFC, dark: 0x222224, skog: (0xF7FAF8, 0x1F2622), sand: (0xFAF6EE, 0x26221D), natt: (0xFAF9FD, 0x1A1A22), outlook: (0xFAF9F8, 0x242424))
-    static let pane = designed(light: 0xF7F7F5, dark: 0x232323, skog: (0xF2F6F3, 0x1F2622), sand: (0xF6F1E7, 0x2A2620), natt: (0xF5F4FA, 0x1A1A22), outlook: (0xF5F5F5, 0x1F1F1F))
-    static let canvas = designed(light: 0xFFFFFF, dark: 0x1E1E1E, skog: (0xFFFFFF, 0x1B201D), sand: (0xFFFDF8, 0x221F1B), natt: (0xFFFFFF, 0x15151B), outlook: (0xFFFFFF, 0x292929))
-    static let card = designed(light: 0xFFFFFF, dark: 0x262626, skog: (0xFFFFFF, 0x232A25), sand: (0xFFFDF8, 0x2A2621), natt: (0xFFFFFF, 0x1E1E26), outlook: (0xFFFFFF, 0x2E2E2E))
-    static let line = designed(light: 0xE7E7E4, dark: 0x383838, skog: (0xDFE7E1, 0x34403A), sand: (0xE8DFCD, 0x423B32), natt: (0xE4E2EE, 0x2F2F3A), outlook: (0xE1DFDD, 0x3B3B3B))
+    static let ribbonRow = designed(light: 0xFBFBFC, dark: 0x222224, skog: (0xF7FAF8, 0x1F2622), sand: (0xFAF6EE, 0x26221D), natt: (0xFAF9FD, 0x1A1A22), outlook: (0xFAF9F8, 0x242424), glod: 0x141518)
+    static let pane = designed(light: 0xF7F7F5, dark: 0x232323, skog: (0xF2F6F3, 0x1F2622), sand: (0xF6F1E7, 0x2A2620), natt: (0xF5F4FA, 0x1A1A22), outlook: (0xF5F5F5, 0x1F1F1F), glod: 0x111215)
+    static let canvas = designed(light: 0xFFFFFF, dark: 0x1E1E1E, skog: (0xFFFFFF, 0x1B201D), sand: (0xFFFDF8, 0x221F1B), natt: (0xFFFFFF, 0x15151B), outlook: (0xFFFFFF, 0x292929), glod: 0x0D0E10)
+    static let card = designed(light: 0xFFFFFF, dark: 0x262626, skog: (0xFFFFFF, 0x232A25), sand: (0xFFFDF8, 0x2A2621), natt: (0xFFFFFF, 0x1E1E26), outlook: (0xFFFFFF, 0x2E2E2E), glod: 0x18191C)
+    static let line = designed(light: 0xE7E7E4, dark: 0x383838, skog: (0xDFE7E1, 0x34403A), sand: (0xE8DFCD, 0x423B32), natt: (0xE4E2EE, 0x2F2F3A), outlook: (0xE1DFDD, 0x3B3B3B), glod: 0x2A2B30)
     static let field       = dynamic(light: 0xFFFFFF, dark: 0x2A2A2A)
 
     /// Klare farger til navnebobler, valgt ut fra navnet så samme person alltid får samme farge.
@@ -53,7 +53,7 @@ enum Theme {
     /// Farge som også følger utseendet brukeren har valgt (Skog, Sand og Natt har egne farger).
     static func designed(light: UInt32, dark: UInt32,
                          skog: (UInt32, UInt32), sand: (UInt32, UInt32), natt: (UInt32, UInt32),
-                         outlook: (UInt32, UInt32)) -> Color {
+                         outlook: (UInt32, UInt32), glod: UInt32? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let pair: (UInt32, UInt32)
@@ -62,6 +62,7 @@ enum Theme {
             case .sand: pair = sand
             case .natt: pair = natt
             case .outlook: pair = outlook
+            case .glod: pair = (glod ?? dark, glod ?? dark)
             default: pair = (light, dark)
             }
             return NSColor(hex: isDark ? pair.1 : pair.0)

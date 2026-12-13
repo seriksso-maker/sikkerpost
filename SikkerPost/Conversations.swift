@@ -227,6 +227,7 @@ extension MailStore {
 
     func showUnified(unreadOnly: Bool = false) async {
         self.unreadOnly = unreadOnly
+        smartView = nil
         guard !unified else { return }
         unified = true
         aiFilter = nil
@@ -250,52 +251,85 @@ extension MailStore {
     }
 
     /// Henter de nyeste e-postene fra innboksen i hver konto og blander dem etter dato.
+    /// Alle kontoene hentes samtidig.
     func refreshUnified() async {
         isLoading = true
         defer { isLoading = false }
+        let jobs = accounts.map { a in (a, Result { try Keychain.password(for: a.email) }, folderCache[a.email] ?? []) }
+        let results = await withTaskGroup(of: (Int, Result<UnifiedFetch, Error>).self) { group in
+            for (i, job) in jobs.enumerated() {
+                group.addTask { (i, await Self.fetchUnifiedInbox(account: job.0, password: job.1, known: job.2)) }
+            }
+            var out: [(Int, Result<UnifiedFetch, Error>)] = []
+            for await r in group { out.append(r) }
+            return out.sorted { $0.0 < $1.0 }
+        }
+        guard unified else { return }   // brukeren har gått til en annen mappe imens
         var all: [MessageSummary] = []
         var failed: [String] = []
-        for a in accounts {
-            do {
-                let client = try await IMAPClient.connect(account: a, password: try Keychain.password(for: a.email))
-                if (folderCache[a.email] ?? []).isEmpty, let list = try? await client.listFolders(), !list.isEmpty {
+        for (i, result) in results {
+            let a = jobs[i].0
+            switch result {
+            case .failure(let error):
+                failed.append("\(a.email): \(error.localizedDescription)")
+            case .success(let fetched):
+                if let list = fetched.folders {
                     folderCache[a.email] = list
                     if a.email == account?.email && !loadedFolders {
                         folders = list
                         loadedFolders = true
                     }
                 }
-                let inbox = folderCache[a.email]?.first { $0.kind == .inbox }?.path ?? "INBOX"
-                var list = try await client.fetchRecent(mailbox: inbox, count: 40)
+                var list = fetched.messages
                 for i in list.indices {
                     list[i].accountEmail = a.email
-                    list[i].folderPath = inbox
+                    list[i].folderPath = fetched.inbox
                     list[i].serverUID = list[i].uid
                     list[i].uid = unifiedKey(a.email, list[i].uid)
                 }
                 all += list
-                var perFolder: [String: Int] = [:]
-                for f in folderCache[a.email] ?? [.inbox] {
-                    if let n = try? await client.unseenCount(f.path) { perFolder[f.path] = n }
-                }
                 if a.email == account?.email {
-                    unreadCounts = perFolder
-                    inboxUnread = perFolder[inbox] ?? 0
+                    unreadCounts = fetched.counts
+                    inboxUnread = fetched.counts[fetched.inbox] ?? 0
                 } else {
-                    otherUnreadCounts[a.email] = perFolder
-                    otherInboxUnread[a.email] = perFolder[inbox] ?? 0
+                    otherUnreadCounts[a.email] = fetched.counts
+                    otherInboxUnread[a.email] = fetched.counts[fetched.inbox] ?? 0
                 }
-                await client.logout()
-            } catch {
-                failed.append("\(a.email): \(error.localizedDescription)")
             }
-            guard unified else { return }   // brukeren har gått til en annen mappe imens
         }
         messages = all.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         let present = Set(messages.map(\.uid))
         if !selection.isSubset(of: present) { selection = selection.intersection(present) }
         if !failed.isEmpty {
             errorMessage = "Kunne ikke hente e-post fra:\n" + failed.joined(separator: "\n")
+        }
+    }
+}
+
+/// Det som hentes fra én konto til «Alle innbokser».
+struct UnifiedFetch {
+    var folders: [MailFolder]?
+    var inbox: String
+    var messages: [MessageSummary]
+    var counts: [String: Int]
+}
+
+extension MailStore {
+    /// Innboksen og antall uleste for én konto (kjøres utenfor hovedtråden, for flere kontoer samtidig).
+    nonisolated static func fetchUnifiedInbox(account a: Account, password: Result<String, Error>,
+                                              known: [MailFolder]) async -> Result<UnifiedFetch, Error> {
+        do {
+            let client = try await IMAPClient.connect(account: a, password: try password.get())
+            var listed: [MailFolder]?
+            if known.isEmpty, let list = try? await client.listFolders(), !list.isEmpty { listed = list }
+            let all = listed ?? known
+            let inbox = all.first { $0.kind == .inbox }?.path ?? "INBOX"
+            let messages = try await client.fetchRecent(mailbox: inbox, count: 40)
+            let counts = (try? await client.unseenCounts((all.isEmpty ? [.inbox] : all).map(\.path))) ?? [:]
+            await client.logout()
+            return .success(UnifiedFetch(folders: listed, inbox: inbox, messages: messages, counts: counts))
+        } catch {
+            return .failure(error)
         }
     }
 }

@@ -121,7 +121,7 @@ enum MIME {
     // MARK: - Hel melding
 
     /// Kort forhåndsvisning av teksten, laget av starten på e-posten (hodet + de første bytene).
-    static func preview(contentType: String, transferEncoding: String, start: Data, maxLength: Int = 180) -> String {
+    static func preview(contentType: String, transferEncoding: String, start: Data, maxLength: Int = 500) -> String {
         var raw = Data("Content-Type: \(contentType.isEmpty ? "text/plain" : contentType)\r\n".utf8)
         if !transferEncoding.isEmpty { raw += Data("Content-Transfer-Encoding: \(transferEncoding)\r\n".utf8) }
         raw += Data("\r\n".utf8) + start
@@ -172,6 +172,46 @@ enum MIME {
         let (disposition, dispParams) = parseParams(header("content-disposition", in: headers) ?? "")
         let filename = dispParams["filename"] ?? params["name"]
 
+        // S/MIME-signert: første del er innholdet, andre del er signaturen.
+        if type == "multipart/signed", let boundary = params["boundary"], !boundary.isEmpty,
+           (params["protocol"] ?? "").lowercased().contains("pkcs7-signature") {
+            let parts = splitMultipart(body, boundary: boundary)
+            if parts.count >= 2 {
+                let (sh, sb) = split(parts[1])
+                let sigHeaders = parseHeaders(sh)
+                let sigEnc = (header("content-transfer-encoding", in: sigHeaders) ?? "base64").lowercased()
+                let sig = decodeTransfer(sb.data(using: .isoLatin1) ?? Data(), encoding: sigEnc)
+                let content = parts[0].data(using: .isoLatin1) ?? Data(parts[0].utf8)
+                var info = SMIME.verifyDetached(content: content, signature: sig)
+                if let old = result.security, old.encrypted { info.encrypted = true }
+                result.security = info
+                let (h, b) = split(parts[0])
+                walk(headers: parseHeaders(h), body: b, into: &result, depth: depth + 1)
+                return
+            }
+        }
+        // S/MIME-kryptert (eller signert i én blokk).
+        if type == "application/pkcs7-mime" || type == "application/x-pkcs7-mime" {
+            let smimeType = (params["smime-type"] ?? "").lowercased()
+            if smimeType != "certs-only" {
+                let decoded = decodeTransfer(body.data(using: .isoLatin1) ?? Data(body.utf8), encoding: encoding)
+                let (content, info) = SMIME.open(decoded)
+                var merged = info
+                if let old = result.security {
+                    merged.encrypted = merged.encrypted || old.encrypted
+                    if old.signed && !merged.signed { merged.signed = true; merged.signatureOK = old.signatureOK; merged.trusted = old.trusted; merged.signer = old.signer }
+                }
+                result.security = merged
+                if let content {
+                    let (h, b) = split(latin1(content))
+                    walk(headers: parseHeaders(h), body: b, into: &result, depth: depth + 1)
+                } else {
+                    result.plainText = result.plainText ?? "Denne e-posten er kryptert, og MailPulse kunne ikke åpne den."
+                }
+                return
+            }
+        }
+
         if type.hasPrefix("multipart/"), let boundary = params["boundary"], !boundary.isEmpty {
             for part in splitMultipart(body, boundary: boundary) {
                 let (h, b) = split(part)
@@ -183,6 +223,12 @@ enum MIME {
         let decoded = decodeTransfer(body.data(using: .isoLatin1) ?? Data(body.utf8), encoding: encoding)
         let isAttachment = disposition == "attachment" || (filename != nil && !type.hasPrefix("text/"))
 
+        if type == "text/calendar" || type == "application/ics"
+            || (filename?.lowercased().hasSuffix(".ics") ?? false) {
+            if result.calendar == nil { result.calendar = decodeText(decoded, charset: params["charset"] ?? "utf-8") }
+            // En invitasjon uten filnavn er ikke et vedlegg; med filnavn vises den også som vedlegg.
+            guard filename != nil else { return }
+        }
         if !isAttachment && type == "text/plain" && result.plainText == nil {
             result.plainText = decodeText(decoded, charset: params["charset"])
         } else if !isAttachment && type == "text/html" && result.html == nil {

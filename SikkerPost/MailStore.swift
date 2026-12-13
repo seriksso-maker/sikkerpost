@@ -27,8 +27,31 @@ final class MailStore: ObservableObject {
     /// Antall uleste per mappe (nøkkel: mappens sti på serveren).
     @Published var unreadCounts: [String: Int] = [:]
     @Published var messages: [MessageSummary] = [] {
-        didSet { threads = MessageThreads.build(messages) }
+        didSet {
+            threads = MessageThreads.build(messages)
+            messageIndex = Dictionary(messages.enumerated().map { ($1.uid, $0) }, uniquingKeysWith: { a, _ in a })
+            invalidateListCaches()
+            rememberFolderList()
+        }
     }
+    /// Hvor i `messages` hver e-post ligger (nøkkel: uid), så oppslag går fort.
+    var messageIndex: [UInt32: Int] = [:]
+    /// Økes hver gang lista eller noe den avhenger av endres.
+    var listVersion = 0
+    /// Ferdig utregnet: synlige rader, kategori og sikkerhetsvurdering per e-post (se Performance.swift).
+    var visibleCache: (key: VisibleKey, list: [MessageSummary])?
+    var categoryCache: [UInt32: MailCategory] = [:]
+    var assessmentCache: [UInt32: SafetyAssessment] = [:]
+    var priorityCache: [UInt32: Priority] = [:]
+    /// Tall til oversikten og kategorilinja, regnet ut én gang per endring (se Performance.swift).
+    var derivedCache: [String: (key: DerivedKey, value: Any)] = [:]
+    /// Siste liste i hver mappe (nøkkel: «e-post|mappe»), så mappen vises med en gang du går tilbake til den.
+    /// Bare i minnet.
+    var folderMessages: [String: [MessageSummary]] = [:]
+    /// Henting på forhånd av e-postene rundt den som er åpen.
+    var prefetchTask: Task<Void, Never>?
+    /// Oppdatering av de andre kontoene som kjører i bakgrunnen.
+    var otherAccountsTask: Task<Void, Never>?
     /// Samtalene i lista (bygges på nytt når lista endres).
     private(set) var threads = MessageThreads.Result()
     /// Vis e-post samlet i samtaler.
@@ -57,6 +80,18 @@ final class MailStore: ObservableObject {
     @Published var selection: Set<UInt32> = []
     /// Treff fra AI-assistentens søk. Lista viser bare disse til filteret fjernes.
     @Published var aiFilter: AIFilter?
+    /// Kategorien som vises i innboksen (nil = alle).
+    @Published var categoryFilter: MailCategory?
+    /// Smart visning i sidepanelet (Viktig, Venter på meg, Oppfølging). nil = vanlig mappe.
+    @Published var smartView: SmartView?
+    /// Rekkefølgen i lista: nyeste først eller høyest prioritet først.
+    @Published var listSort: ListSort = ListSort(rawValue: UserDefaults.standard.string(forKey: ListSort.key) ?? "") ?? .newest {
+        didSet { UserDefaults.standard.set(listSort.rawValue, forKey: ListSort.key) }
+    }
+    /// Regel som lages fra høyreklikkmenyen («Lag regel …»).
+    @Published var ruleDraft: MailRule?
+    /// Det siste søket med filtre (fylles inn igjen neste gang filtervinduet åpnes).
+    @Published var lastSearch: SearchCriteria?
     @Published var currentMessage: MessageBody?
     @Published var isLoading = false
     @Published var isLoadingMessage = false
@@ -67,9 +102,13 @@ final class MailStore: ObservableObject {
     @Published var searchText = ""
     @Published var unreadOnly = false
     /// Adresser du har sendt e-post til. Hentes fra «Sendte elementer» og holdes bare i minnet.
-    @Published var knownSenders: Set<String> = []
+    @Published var knownSenders: Set<String> = [] {
+        didSet { invalidateListCaches() }
+    }
     /// Adresser du selv har sagt at du stoler på.
-    @Published var trustedSenders: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "trustedSenders.v1") ?? [])
+    @Published var trustedSenders: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "trustedSenders.v1") ?? []) {
+        didSet { invalidateListCaches() }
+    }
 
     /// Valg for bilder fra internett. Lagres mellom oppstarter.
     @Published var imagesAlwaysAll = UserDefaults.standard.bool(forKey: "images.all.v1")
@@ -102,6 +141,9 @@ final class MailStore: ObservableObject {
         var attachments: [OutgoingAttachment] = []
         /// Kontoen det sendes fra. nil = kontoen som vises.
         var fromEmail: String?
+        /// S/MIME: signer og/eller krypter.
+        var sign = false
+        var encrypt = false
 
         /// Teksten uten formatering. Settes den, blir teksten vanlig (uformatert).
         var body: String {
@@ -167,6 +209,12 @@ final class MailStore: ObservableObject {
     func addAccount(_ account: Account, password: String) async throws {
         let client = try await IMAPClient.connect(account: account, password: password)
         await client.logout()
+        // Sjekk også utgående server, så du ikke oppdager feil først når du sender.
+        do {
+            try await SMTPClient.testLogin(account: account, password: password)
+        } catch {
+            throw MailError.server("Innkommende e-post virker, men utgående server (SMTP) svarte ikke riktig: \(error.localizedDescription). Sjekk SMTP-server og port.")
+        }
         try Keychain.savePassword(password, for: account.email)
         if let i = accounts.firstIndex(where: { $0.email.lowercased() == account.email.lowercased() }) {
             accounts[i] = account
@@ -201,12 +249,14 @@ final class MailStore: ObservableObject {
         account = a
         UserDefaults.standard.set(a.email, forKey: Account.activeKey)
         otherInboxUnread[a.email] = nil
+        messages = folderMessages[folderKey(a.email, selectedFolder.path)] ?? []
         await refresh()
     }
 
     /// Fjerner kontoen som vises nå, og sletter passordet. Andre kontoer berøres ikke.
     func signOut() {
         if let a = account {
+            forgetConnections(email: a.email)
             Keychain.deletePassword(for: a.email)
             accounts.removeAll { $0.email == a.email }
             Account.saveAll(accounts)
@@ -246,25 +296,39 @@ final class MailStore: ObservableObject {
     }
 
     /// Antall uleste i innboksen til de andre kontoene, til kontovelgeren og app-ikonet.
-    /// Feiler en konto, hoppes den bare over.
+    /// Alle kontoene spørres samtidig. Feiler en konto, hoppes den bare over.
     func refreshOtherAccounts() async {
-        let others = accounts.filter { $0.email != account?.email }
+        let others: [(Account, String)] = accounts.filter { $0.email != account?.email }.compactMap { a in
+            (try? Keychain.password(for: a.email)).map { (a, $0) }
+        }
+        let results = await withTaskGroup(of: (String, [MailFolder]?, [String: Int])?.self) { group in
+            for (a, pw) in others {
+                group.addTask { await Self.folderStatus(account: a, password: pw) }
+            }
+            var out: [(String, [MailFolder]?, [String: Int])] = []
+            for await r in group { if let r { out.append(r) } }
+            return out
+        }
         var counts: [String: Int] = [:]
-        for a in others {
-            guard let pw = try? Keychain.password(for: a.email),
-                  let client = try? await IMAPClient.connect(account: a, password: pw) else { continue }
-            if let list = try? await client.listFolders(), !list.isEmpty { folderCache[a.email] = list }
-            var perFolder: [String: Int] = [:]
-            for f in folderCache[a.email] ?? [.inbox] {
-                if let n = try? await client.unseenCount(f.path) { perFolder[f.path] = n }
-            }
-            otherUnreadCounts[a.email] = perFolder
+        for (email, list, perFolder) in results {
+            guard accounts.contains(where: { $0.email == email }), email != account?.email else { continue }
+            if let list, !list.isEmpty { folderCache[email] = list }
+            otherUnreadCounts[email] = perFolder
             if let n = perFolder["INBOX"] ?? perFolder.first(where: { $0.key.uppercased() == "INBOX" })?.value {
-                counts[a.email] = n
+                counts[email] = n
             }
-            await client.logout()
         }
         otherInboxUnread = counts
+    }
+
+    /// Mappene og antall uleste i hver mappe for én konto (kjøres utenfor hovedtråden).
+    nonisolated static func folderStatus(account a: Account, password: String) async -> (String, [MailFolder]?, [String: Int])? {
+        guard let client = try? await IMAPClient.connect(account: a, password: password) else { return nil }
+        let list = try? await client.listFolders()
+        let paths = (list?.isEmpty == false ? list! : [.inbox]).map(\.path)
+        let perFolder = (try? await client.unseenCounts(paths)) ?? [:]
+        await client.logout()
+        return (a.email, list, perFolder)
     }
 
     func password() throws -> String {
@@ -313,22 +377,34 @@ final class MailStore: ObservableObject {
                 list[i].accountEmail = account.email
                 list[i].folderPath = folderPath
             }
-            if selectedFolder.path == folderPath && !unified { messages = list }
+            if selectedFolder.path == folderPath && !unified {
+                messages = list
+            }
             await updateUnreadCounts(using: client)
             // Fjern valg av e-poster som ikke lenger finnes.
             let present = Set(messages.map(\.uid))
             if !selection.isSubset(of: present) { selection = selection.intersection(present) }
             // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
             if !loadedKnownSenders, let sent = folder(.sent),
-               let known = try? await client.sentRecipients(sentFolder: sent.path, limit: 300) {
-                knownSenders = known
+               let blocks = try? await client.sentHeaders(sentFolder: sent.path, limit: 500) {
+                knownSenders = Set(blocks.flatMap { Safety.emailAddresses(in: $0.header) })
+                AddressBook.shared.importSentFolder(blocks)
                 loadedKnownSenders = true
+            }
+            if folder(.inbox)?.path == folderPath || folderPath.uppercased() == "INBOX" {
+                for m in list where !m.isBulk && !m.serverSaysSpam { AddressBook.shared.learnReceived(from: m.from, date: m.date, id: m.messageID) }
             }
             await client.logout()
         } catch {
             if self.account == account { errorMessage = error.localizedDescription }
         }
-        if accounts.count > 1 { await refreshOtherAccounts() }
+        // De andre kontoene oppdateres i bakgrunnen, så lista er klar uten å vente på dem.
+        if accounts.count > 1 && otherAccountsTask == nil {
+            otherAccountsTask = Task { [weak self] in
+                await self?.refreshOtherAccounts()
+                self?.otherAccountsTask = nil
+            }
+        }
     }
 
     func select(folder: MailFolder) async {
@@ -339,7 +415,10 @@ final class MailStore: ObservableObject {
         }
         selectedFolder = folder
         aiFilter = nil
-        messages = []
+        categoryFilter = nil
+        smartView = nil
+        // Vis det vi hadde fra sist med en gang; lista oppdateres når serveren har svart.
+        messages = account.flatMap { folderMessages[folderKey($0.email, folder.path)] } ?? []
         selectedUID = nil
         currentMessage = nil
         await refresh()
@@ -354,12 +433,11 @@ final class MailStore: ObservableObject {
         conversationFocus = conversation.first { $0.listUID == uid }?.id
         defer { isLoadingMessage = false }
         do {
-            let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email))
-            var body = try await client.fetchMessage(uid: serverUID, mailbox: path)
-            await client.logout()
+            var body = try await loadBody(account: acc, path: path, serverUID: serverUID, unread: message(uid)?.seen == false)
             guard selectedUID == uid else { return }   // brukeren har valgt en annen melding imens
             body.accountEmail = acc.email
             currentMessage = body
+            prefetchAround(uid)
             if let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
                 messages[i].seen = true
                 markedRead(email: acc.email, path: path)
@@ -412,9 +490,8 @@ final class MailStore: ObservableObject {
         guard let current = account else { throw MailError.invalidInput("Ingen konto.") }
         var (acc, path, serverUID) = (current, folder.path, uid)
         if folder == selectedFolder, let loc = location(of: uid) { (acc, path, serverUID) = loc }
-        let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email))
-        var body = try await client.fetchMessage(uid: serverUID, mailbox: path)
-        await client.logout()
+        let unread = folder == selectedFolder && message(uid)?.seen == false
+        var body = try await loadBody(account: acc, path: path, serverUID: serverUID, unread: unread)
         body.accountEmail = acc.email
         if folder == selectedFolder, let i = messages.firstIndex(where: { $0.uid == uid }), !messages[i].seen {
             messages[i].seen = true
@@ -436,20 +513,42 @@ final class MailStore: ObservableObject {
     }
 
     /// Radene i lista. Med samtalevisning er det én rad per samtale (den nyeste e-posten).
+    /// Regnes bare ut på nytt når noe som påvirker lista er endret (lista tegnes ofte).
     var visibleMessages: [MessageSummary] {
+        let key = VisibleKey(version: listVersion, query: searchText, unreadOnly: unreadOnly,
+                             category: categoriesActive ? categoryFilter : nil,
+                             selected: selectedUID, threads: threadsEnabled,
+                             smart: smartViewActive ? smartView : nil, sort: listSort,
+                             followUps: FollowUpStore.shared.version)
+        if let cached = visibleCache, cached.key == key { return cached.list }
+        let list = sortedForList(computeVisibleMessages())
+        visibleCache = (key, list)
+        return list
+    }
+
+    private func computeVisibleMessages() -> [MessageSummary] {
         let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
         func matches(_ m: MessageSummary) -> Bool {
             q.isEmpty || m.from.lowercased().contains(q) || m.subject.lowercased().contains(q) || m.to.lowercased().contains(q)
         }
         guard threadsEnabled else {
             var list = messages
+            if categoriesActive, let cat = categoryFilter {
+                list = list.filter { category(of: $0) == cat || $0.uid == selectedUID }
+            }
             if unreadOnly { list = list.filter { !$0.seen || $0.uid == selectedUID } }
+            if smartViewActive, let sv = smartView {
+                list = list.filter { matchesSmartView(sv, $0, members: [$0]) || $0.uid == selectedUID }
+            }
             return list.filter(matches)
         }
         var out: [MessageSummary] = []
+        let cat = categoriesActive ? categoryFilter : nil
         for m in messages where (threads.rep[m.uid] ?? m.uid) == m.uid {
+            if let cat, category(of: m) != cat, m.uid != selectedUID { continue }
             let members = (threads.members[m.uid] ?? [m.uid]).compactMap { message($0) }
             if unreadOnly && !members.contains(where: { !$0.seen || $0.uid == selectedUID }) { continue }
+            if smartViewActive, let sv = smartView, m.uid != selectedUID, !matchesSmartView(sv, m, members: members) { continue }
             if !q.isEmpty && !members.contains(where: matches) { continue }
             out.append(m)
         }
@@ -479,7 +578,10 @@ final class MailStore: ObservableObject {
     }
 
     /// Overskriften over lista.
-    var listTitle: String { unified ? "Alle innbokser" : selectedFolder.displayName }
+    var listTitle: String {
+        if smartViewActive, let sv = smartView { return sv.title }
+        return unified ? "Alle innbokser" : selectedFolder.displayName
+    }
 
     /// I Sendt og Utkast er det mottakeren som er interessant, ikke deg selv.
     var showsRecipients: Bool {
@@ -542,8 +644,11 @@ final class MailStore: ObservableObject {
     // MARK: - Sikkerhet
 
     func assessment(for m: MessageSummary) -> SafetyAssessment {
-        Safety.assess(from: m.from, replyTo: m.replyTo, subject: m.subject, authResults: m.authResults,
-                      known: knownSenders, trusted: trustedSenders)
+        if let a = assessmentCache[m.uid], message(m.uid)?.from == m.from { return a }
+        let a = Safety.assess(from: m.from, replyTo: m.replyTo, subject: m.subject, authResults: m.authResults,
+                              known: knownSenders, trusted: trustedSenders)
+        if message(m.uid)?.from == m.from { assessmentCache[m.uid] = a }
+        return a
     }
 
     func assessment(for m: MessageBody) -> SafetyAssessment {
@@ -722,10 +827,106 @@ final class MailStore: ObservableObject {
                                   subject: d.subject, body: d.fullText, inReplyTo: d.inReplyTo,
                                   attachments: d.attachments)
         msg.html = d.fullHTML
+        msg.sign = d.sign
+        msg.encrypt = d.encrypt
         guard !(msg.to + msg.cc).isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
         for addr in msg.to + msg.cc where !SMTPClient.isSafeAddress(addr) {
             throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")
         }
         return msg
+    }
+}
+
+extension MailStore {
+    /// Fjerner en hvilken som helst konto (fra Innstillinger → Kontoer). Passordet slettes fra nøkkelringen.
+    func removeAccount(email: String) {
+        forgetConnections(email: email)
+        if account?.email == email { signOut(); return }
+        Keychain.deletePassword(for: email)
+        accounts.removeAll { $0.email == email }
+        Account.saveAll(accounts)
+        watcher.sync(accounts: accounts)
+        folderCache[email] = nil
+        otherUnreadCounts[email] = nil
+        otherInboxUnread[email] = nil
+    }
+
+    /// Flytter en konto til en ny plass i lista (sidepanelet, Innstillinger og kontovelgere). Rekkefølgen huskes.
+    func moveAccount(email: String, to newIndex: Int) {
+        guard let from = accounts.firstIndex(where: { $0.email == email }) else { return }
+        let target = max(0, min(newIndex, accounts.count - 1))
+        guard from != target else { return }
+        let a = accounts.remove(at: from)
+        accounts.insert(a, at: target)
+        Account.saveAll(accounts)
+    }
+
+    /// Flytter en konto ett hakk opp (-1) eller ned (+1).
+    func moveAccount(email: String, by offset: Int) {
+        guard let i = accounts.firstIndex(where: { $0.email == email }) else { return }
+        moveAccount(email: email, to: i + offset)
+    }
+
+    /// For List.onMove i Innstillinger → Kontoer.
+    func moveAccounts(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var list = accounts
+        let moving = source.sorted().map { list[$0] }
+        for i in source.sorted(by: >) { list.remove(at: i) }
+        let insertAt = destination - source.filter { $0 < destination }.count
+        list.insert(contentsOf: moving, at: max(0, min(insertAt, list.count)))
+        guard list.map(\.email) != accounts.map(\.email) else { return }
+        accounts = list
+        Account.saveAll(accounts)
+    }
+
+    static let accountDragPrefix = "mailpulse-account\n"
+
+    /// Endrer navnet som vises for mottakerne.
+    func setDisplayName(_ name: String, for email: String) {
+        guard let i = accounts.firstIndex(where: { $0.email == email }) else { return }
+        accounts[i].displayName = name
+        Account.saveAll(accounts)
+        if account?.email == email { account?.displayName = name }
+    }
+}
+
+extension MailStore {
+    /// Tester innlogging til innkommende (IMAP) og utgående (SMTP) server. Lagrer ingenting.
+    func testAccount(_ a: Account, password: String) async throws {
+        let client = try await IMAPClient.connectDedicated(account: a, password: password)
+        await client.reallyLogout()
+        do {
+            try await SMTPClient.testLogin(account: a, password: password)
+        } catch {
+            throw MailError.server("Innkommende e-post virker, men sending feilet: \(error.localizedDescription)")
+        }
+    }
+
+    /// Lagrer endringer i en konto (adresse, brukernavn, servere, passord). Testes først.
+    /// `password` nil = behold det lagrede passordet.
+    func updateAccount(old: Account, new: Account, password: String?) async throws {
+        let pw = try password ?? Keychain.password(for: old.email)
+        try await testAccount(new, password: pw)
+        if new.email != old.email {
+            try Keychain.savePassword(pw, for: new.email)
+            Keychain.deletePassword(for: old.email)
+        } else if password != nil {
+            try Keychain.savePassword(pw, for: new.email)
+        }
+        forgetConnections(email: old.email)
+        guard let i = accounts.firstIndex(where: { $0.email == old.email }) else { return }
+        var updated = new
+        updated.signature = accounts[i].signature
+        accounts[i] = updated
+        Account.saveAll(accounts)
+        // Start overvåkingen av ny e-post på nytt med de nye innstillingene.
+        watcher.sync(accounts: accounts.filter { $0.email != old.email && $0.email != new.email })
+        watcher.sync(accounts: accounts)
+        if account?.email == old.email {
+            account = updated
+            UserDefaults.standard.set(updated.email, forKey: Account.activeKey)
+            loadedFolders = false
+            await refresh()
+        }
     }
 }

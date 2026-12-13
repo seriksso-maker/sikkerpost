@@ -10,12 +10,14 @@ struct MessageContextMenu: View {
     var body: some View {
         let many = uids.count > 1
         if many { Text("\(uids.count) e-poster valgt") }
-        Button(store.anyUnread(uids) ? "Merk som lest" : "Merk som ulest") {
-            Task { await store.toggleSeen(uids: uids) }
-        }
+        // Begge valgene vises alltid, så «Merk som lest» er lett å finne også når e-posten er lest.
+        Button("Merk som lest") { Task { await store.setSeen(true, uids: uids) } }
+        Button("Merk som ulest") { Task { await store.setSeen(false, uids: uids) } }
         Button(store.anyUnflagged(uids) ? "Merk med stjerne" : "Fjern stjerne") {
             Task { await store.toggleFlagged(uids: uids) }
         }
+        PriorityMenuItems(uids: uids)
+        ReminderMenuItems(uids: uids)
         Divider()
         if !many, let m = store.message(uids[0]) {
             Button("Svar") { reply(m.uid) { store.reply() } }
@@ -29,6 +31,7 @@ struct MessageContextMenu: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(MIME.address(from: m.from), forType: .string)
             }
+            Button("Lag regel for avsenderen …") { store.ruleDraft = store.newRule(from: m) }
             Divider()
         }
         if !store.unified {
@@ -42,6 +45,7 @@ struct MessageContextMenu: View {
             Button("Arkiver") { Task { await store.archive(uids: uids) } }
         }
         SnoozeMenuItems(uids: uids)
+        CategoryMenuItems(uids: uids)
         if store.canMoveToJunk {
             Button("Søppelpost") { Task { await store.moveToJunk(uids: uids) } }
         } else if store.selectedFolder.kind == .junk && !store.unified {
@@ -161,6 +165,8 @@ struct EmailAIBar: View {
     @State private var errorText: String?
     @State private var pending: AITextTask?
     @State private var askConsent = false
+    /// Svarforslag laget på Mac-en (uten AI-motor).
+    @State private var localReplies: [String] = []
     @AppStorage("ai.claudeContentConsent.v1") private var claudeConsent = false
 
     private var engine: AIEngine? { AIPlanner.resolve(AIPlanner.chosenEngine) }
@@ -199,6 +205,16 @@ struct EmailAIBar: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 220)
+                    if task == .reply && localReplies.count > 1 {
+                        HStack(spacing: 6) {
+                            Text("Andre forslag:").font(.system(size: 11)).foregroundColor(Theme.neutralText)
+                            ForEach(Array(localReplies.enumerated()), id: \.offset) { i, r in
+                                Button("\(i + 1)") { resultText = r }
+                                    .font(.system(size: 11))
+                                    .disabled(resultText == r)
+                            }
+                        }
+                    }
                     HStack {
                         if task == .reply {
                             Button("Bruk i svar") { onReply(resultText) }
@@ -208,7 +224,7 @@ struct EmailAIBar: View {
                             NSPasteboard.general.setString(resultText, forType: .string)
                         }
                         Spacer()
-                        Text("Laget av AI. Sjekk før du bruker det.")
+                        Text(engine == nil ? "Enkelt forslag laget på Mac-en." : "Laget av AI. Sjekk før du bruker det.")
                             .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
                         Button("Lukk") { resultTask = nil }
                     }
@@ -233,13 +249,13 @@ struct EmailAIBar: View {
         switch engine {
         case .apple: return "På Macen"
         case .claude: return "Sendes til Claude"
-        default: return ""
+        default: return "Enkel, på Macen"
         }
     }
 
     @MainActor private func start(_ task: AITextTask) {
         guard let engine else {
-            errorText = "Velg en AI først: AI-assistent → Innstillinger."
+            runLocal(task)
             return
         }
         if engine == .claude && !claudeConsent {
@@ -248,6 +264,24 @@ struct EmailAIBar: View {
             return
         }
         run(task)
+    }
+
+    /// Uten Apple Intelligence eller Claude: enkel hjelp som lages på Mac-en.
+    @MainActor private func runLocal(_ task: AITextTask) {
+        errorText = nil
+        let text = message.plainText ?? HTMLText.strip(message.html ?? "")
+        switch task {
+        case .summarize:
+            resultText = LocalSummarizer.summarize(text)
+            localReplies = []
+            resultTask = task
+        case .reply:
+            localReplies = LocalReplies.suggestions(for: text, sender: message.replyTo.isEmpty ? message.from : message.replyTo)
+            resultText = localReplies.first ?? ""
+            resultTask = task
+        case .translate:
+            errorText = "Oversetting krever Apple Intelligence (macOS 26) eller Claude. Velg under AI-assistent → Innstillinger."
+        }
     }
 
     @MainActor private func run(_ task: AITextTask) {

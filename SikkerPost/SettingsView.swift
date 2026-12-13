@@ -8,20 +8,38 @@ struct SettingsView: View {
     @AppStorage(Panels.reader) private var showReader = true
     @AppStorage(Panels.contact) private var showContact = true
     @AppStorage(AppDesign.key) private var design = AppDesign.ren.rawValue
+    @AppStorage(PreviewLines.key) private var previewLines = PreviewLines.standard
     @AppStorage(AppDesign.iconRowKey) private var iconRow = true
+    @AppStorage(MailStore.categoriesKey) private var categories = true
+    @AppStorage(Panels.overview) private var showOverview = true
+    @AppStorage(Triage.badgesKey) private var priorityBadges = true
+    @AppStorage(AIDraftSettings.key) private var aiDraft = true
+    @AppStorage(AIDraftSettings.actionsKey) private var aiActions = true
+    @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
+    @AppStorage(OverviewPanel.spamGaugeKey) private var showSpamGauge = true
 
     var body: some View {
         TabView {
             general
                 .tabItem { Label("Generelt", systemImage: "gearshape") }
+            AccountsSettings()
+                .tabItem { Label("Kontoer", systemImage: "person.crop.circle") }
             SignatureSettings()
                 .tabItem { Label("Signatur", systemImage: "signature") }
             SendingSettings()
                 .tabItem { Label("Varsler og sending", systemImage: "bell") }
             SpamSettings()
                 .tabItem { Label("Spam", systemImage: "xmark.bin") }
+            RulesSettings()
+                .tabItem { Label("Regler", systemImage: "arrow.triangle.branch") }
+            TemplateSettings()
+                .tabItem { Label("Maler", systemImage: "text.badge.plus") }
+            AddressBookSettings()
+                .tabItem { Label("Adressebok", systemImage: "person.2") }
+            EncryptionSettings()
+                .tabItem { Label("Kryptering", systemImage: "lock") }
         }
-        .frame(width: 500)
+        .frame(width: 740)
     }
 
     private var general: some View {
@@ -35,7 +53,7 @@ struct SettingsView: View {
             } header: {
                 Text("Utseende").font(.headline)
             } footer: {
-                Text("«Mørk modus» og «Natt kompakt» er alltid mørke. De andre følger lys eller mørk modus på Mac-en.")
+                Text("«Mørk modus», «Natt kompakt» og «Glød» er alltid mørke. De andre følger lys eller mørk modus på Mac-en.")
                     .font(.caption).foregroundColor(Theme.neutralText)
             }
 
@@ -46,18 +64,25 @@ struct SettingsView: View {
                     .disabled(!showList)
                     .help("Lista eller lesefeltet må alltid vises.")
                 Toggle("Avsenderpanel (høyre kolonne)", isOn: $showContact)
+                Toggle("Oversikt (AI-dashbord helt til høyre)", isOn: $showOverview)
                 Button("Vis alle kolonnene") {
-                    showFolders = true; showList = true; showReader = true; showContact = true
+                    showFolders = true; showList = true; showReader = true; showContact = true; showOverview = true
                 }
             } header: {
                 Text("Kolonner").font(.headline)
             } footer: {
-                Text("Du kan også bruke ⌥⌘1–4 eller knappen øverst til høyre i hovedvinduet.")
+                Text("Du kan også bruke ⌥⌘1–4 og ⌥⌘6, eller knappene øverst til høyre i hovedvinduet.")
                     .font(.caption).foregroundColor(Theme.neutralText)
             }
 
             Section {
+                Picker("Forhåndsvisning i lista", selection: $previewLines) {
+                    ForEach(0...PreviewLines.max, id: \.self) { n in Text(PreviewLines.title(n)).tag(n) }
+                }
+                .fixedSize()
+                .help("Hvor mange linjer av teksten i hver e-post som vises under emnet i innboksen.")
                 Toggle("Vis e-post som samtaler (tråder)", isOn: $store.threadsEnabled)
+                Toggle("Sorter innboksen i kategorier (Viktig, Nyhetsbrev, Kvitteringer …)", isOn: $categories)
                 Toggle("Åpne e-post i eget vindu ved klikk", isOn: $store.openInWindow)
                 Toggle("Last ned bilder automatisk i all e-post", isOn: Binding(
                     get: { store.imagesAlwaysAll },
@@ -65,9 +90,23 @@ struct SettingsView: View {
             } header: {
                 Text("Lesing").font(.headline)
             }
+
+            Section {
+                Toggle("Vis prioritet (P1 Høy, P2 Middels, P3 Lav) i lista", isOn: $priorityBadges)
+                Toggle("Vis AI-utkast til svar under e-post", isOn: $aiDraft)
+                Toggle("Vis foreslåtte handlinger (kalender, påminnelse, utsett)", isOn: $aiActions)
+                Toggle("Vis AI-tillit i oversikten", isOn: $showConfidence)
+                Toggle("Vis spammåler (speedometer) i oversikten", isOn: $showSpamGauge)
+            } header: {
+                Text("AI-hjelp").font(.headline)
+            } footer: {
+                Text("Prioritet, utkast og handlinger lages på Mac-en. «Lag på nytt» i utkastet bruker Apple Intelligence eller Claude hvis det er valgt i AI-assistenten. Høyreklikk en e-post for å sette prioritet selv.")
+                    .font(.caption).foregroundColor(Theme.neutralText)
+            }
         }
         .groupedFormIfAvailable()
         .padding(.vertical, 8)
+        .onChange(of: categories) { _ in store.objectWillChange.send() }
         .onChange(of: showList) { on in
             if !on { showReader = true }   // ellers blir vinduet tomt
         }

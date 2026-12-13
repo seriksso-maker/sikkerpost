@@ -70,7 +70,7 @@ enum LaterTimes {
         let date: Date
     }
 
-    private static func next(hour: Int, weekday: Int? = nil, after: Date = Date()) -> Date {
+    static func next(hour: Int, weekday: Int? = nil, after: Date = Date()) -> Date {
         var c = DateComponents()
         c.hour = hour
         c.minute = 0
@@ -163,10 +163,12 @@ extension MailStore {
     func queueSend(_ d: OutgoingDraft) async throws {
         guard let a = sendingAccount(for: d) else { throw MailError.invalidInput("Ingen konto.") }
         let msg = try outgoing(from: d)
+        AddressBook.shared.learnSent(header: d.to + ", " + d.cc)
         let delay = undoSeconds
         if delay <= 0 {
-            try await SMTPClient.send(msg, account: a, password: try Keychain.password(for: a.email))
+            let raw = try await SMTPClient.send(msg, account: a, password: try Keychain.password(for: a.email))
             await deleteServerDraft(d.id)
+            await saveSentCopy(raw, account: a)
             return
         }
         let p = PendingSend(draft: d, account: a, message: msg, sendAt: Date().addingTimeInterval(TimeInterval(delay)))
@@ -191,9 +193,10 @@ extension MailStore {
         guard let i = pendingSends.firstIndex(where: { $0.id == id }) else { return }
         let p = pendingSends.remove(at: i)
         do {
-            try await SMTPClient.send(p.message, account: p.account, password: try Keychain.password(for: p.account.email))
+            let raw = try await SMTPClient.send(p.message, account: p.account, password: try Keychain.password(for: p.account.email))
             showToast("Sendt til \(p.message.to.first ?? "")" + (p.message.to.count + p.message.cc.count > 1 ? " m.fl." : ""))
             await deleteServerDraft(p.draft.id)
+            await saveSentCopy(raw, account: p.account)
         } catch {
             // Ingenting går tapt: e-posten åpnes igjen så du kan prøve på nytt.
             if !showCompose {
@@ -216,6 +219,7 @@ extension MailStore {
     func scheduleSend(_ d: OutgoingDraft, at date: Date) async throws {
         guard let a = sendingAccount(for: d) else { throw MailError.invalidInput("Ingen konto.") }
         var msg = try outgoing(from: d)
+        AddressBook.shared.learnSent(header: d.to + ", " + d.cc)
         msg.messageID = SMTPClient.newMessageID(for: a)
         let client = try await IMAPClient.connect(account: a, password: try Keychain.password(for: a.email))
         guard let folder = await draftsFolder(for: a, client: client) else {
@@ -268,6 +272,7 @@ extension MailStore {
             try await SMTPClient.sendRaw(text, recipients: s.to, account: a, password: try Keychain.password(for: a.email))
             try? await client.expunge(uids: [uid], in: s.folder)
             await client.logout()
+            await saveSentCopy(text, account: a)
             return true
         } catch {
             await client.logout()

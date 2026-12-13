@@ -12,5 +12,8 @@
 	     (i «Legg ved»- og «Lagre»-vinduene) eller drar inn. Ingen annen tilgang til filene dine. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Adressebok: bare hvis du selv slår på «Bruk kontaktene på Mac-en» (macOS spør deg først). -->
+	<key>com.apple.security.personal-information.addressbook</key>
+	<true/>
 </dict>
 </plist>

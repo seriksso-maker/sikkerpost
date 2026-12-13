@@ -12,6 +12,7 @@ struct MailboxView: View {
     @AppStorage(Panels.list) private var showList = true
     @AppStorage(Panels.reader) private var showReader = true
     @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
+    @AppStorage(Panels.overview) private var showOverview = true
 
     var body: some View {
         // Lista eller lesefeltet må alltid vises, ellers blir vinduet tomt.
@@ -36,6 +37,10 @@ struct MailboxView: View {
                         ContactPanel(message: m)
                             .frame(minWidth: 210, idealWidth: 250, maxWidth: 320, maxHeight: .infinity)
                     }
+                    if showOverview {
+                        OverviewPanel()
+                            .frame(minWidth: 220, idealWidth: 260, maxWidth: 320, maxHeight: .infinity)
+                    }
                 }
             }
             .background(Theme.canvas)
@@ -48,9 +53,23 @@ struct MailboxView: View {
         .task { if store.messages.isEmpty { await store.refresh() } }
         .onAppear { keyMonitor.start(store: store) }
         .onDisappear { keyMonitor.stop() }
-        .sheet(isPresented: $store.showCompose) { ComposeView() }
+        .onChange(of: store.showCompose) { on in
+            if on { ComposeWindow.open(store: store) } else { ComposeWindow.close() }
+        }
         .sheet(isPresented: $store.showAssistant) { AssistantView() }
         .sheet(isPresented: $store.showScheduledList) { ScheduledListView() }
+        .sheet(item: $store.ruleDraft) { rule in
+            RuleEditor(rule: rule) { saved in
+                RuleStore.shared.rules.append(saved)
+                store.ruleDraft = nil
+                Task {
+                    if let a = store.account(email: saved.account) {
+                        let n = await store.runRulesNow(for: a)
+                        if n > 0 { store.showToast("Regelen ble brukt på \(n) e-poster i innboksen.") }
+                    }
+                }
+            } onCancel: { store.ruleDraft = nil }
+        }
         .sheet(item: $store.snoozeRequest) { req in
             LaterPickerSheet(title: "Utsett til", actionTitle: "Utsett") { date in
                 Task { await store.snooze(uids: req.uids, until: date) }
@@ -218,6 +237,7 @@ struct ListSearchField: View {
 /// Avsenderpanel, ikonrad av/på og panelmeny – øverst til høyre i vinduet.
 struct WindowPanelButtons: View {
     @AppStorage(Panels.contact) private var showContactPanel = true
+    @AppStorage(Panels.overview) private var showOverview = true
     @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
 
     var body: some View {
@@ -225,6 +245,10 @@ struct WindowPanelButtons: View {
             ToolIcon(icon: showContactPanel ? "person.crop.circle.fill" : "person.crop.circle",
                      help: showContactPanel ? "Skjul avsenderpanelet (⌥⌘4)" : "Vis avsenderpanelet (⌥⌘4)") {
                 showContactPanel.toggle()
+            }
+            ToolIcon(icon: showOverview ? "chart.bar.xaxis" : "chart.bar",
+                     help: showOverview ? "Skjul oversikten (⌥⌘6)" : "Vis oversikten (⌥⌘6)") {
+                showOverview.toggle()
             }
             ToolIcon(icon: showIconRow ? "menubar.rectangle" : "rectangle",
                      help: showIconRow ? "Skjul ikonraden (⌥⌘5)" : "Vis ikonraden (⌥⌘5)") {
@@ -347,7 +371,7 @@ struct FolderPane: View {
                 VStack(alignment: .leading, spacing: 1) {
                     if store.accounts.count > 1 {
                         FolderRow(icon: "tray.2", title: "Alle innbokser",
-                                  selected: store.unified && !store.unreadOnly,
+                                  selected: store.unified && !store.unreadOnly && !store.smartViewActive,
                                   count: store.allInboxesUnread) {
                             Task { await store.showUnified() }
                         }
@@ -358,6 +382,7 @@ struct FolderPane: View {
                         }
                         .padding(.bottom, 8)
                     }
+                    smartViewsSection
                     ForEach(store.accounts, id: \.email) { a in
                         accountSection(a)
                     }
@@ -393,6 +418,34 @@ struct FolderPane: View {
         .background(Theme.pane)
     }
 
+    // MARK: Visninger
+
+    @ViewBuilder private var smartViewsSection: some View {
+        let counts = store.smartViewCounts
+        Text("Visninger")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(Theme.muted)
+            .padding(.leading, 10).padding(.top, 2).padding(.bottom, 2)
+        ForEach(SmartView.allCases) { sv in
+            FolderRow(icon: sv.icon, title: sv.title,
+                      selected: store.smartViewActive && store.smartView == sv,
+                      count: counts[sv] ?? (sv == .followUp ? FollowUpStore.shared.items.count : 0)) {
+                Task { await store.showSmartView(sv) }
+            }
+            .help(sv.help)
+        }
+        if let snooze = store.snoozeFolder {
+            FolderRow(icon: "clock", title: "Utsatt",
+                      selected: !store.unified && store.selectedFolder == snooze,
+                      count: 0) {
+                store.smartView = nil
+                Task { await store.select(folder: snooze) }
+            }
+            .help("E-post du har utsatt. Den kommer tilbake til innboksen på valgt tidspunkt.")
+        }
+        Color.clear.frame(height: 8)
+    }
+
     // MARK: Kontoer
 
     private func isActive(_ a: Account) -> Bool { a.email == store.account?.email }
@@ -410,6 +463,7 @@ struct FolderPane: View {
 
     private func open(_ f: MailFolder, in a: Account, unreadOnly: Bool = false) {
         store.unreadOnly = unreadOnly
+        store.smartView = nil
         if isActive(a) {
             Task { await store.select(folder: f) }
         } else {
@@ -423,10 +477,24 @@ struct FolderPane: View {
         let all = folders(of: a)
         let main = all.filter { $0.kind != .other }
         let others = all.filter { $0.kind == .other }
+        let index = store.accounts.firstIndex { $0.email == a.email } ?? 0
         AccountHeaderRow(account: a, active: active, expanded: expanded,
                          unread: active ? store.inboxUnread : (store.otherInboxUnread[a.email] ?? 0)) {
             if collapsedAccounts.contains(a.email) { collapsedAccounts.remove(a.email) }
             else { collapsedAccounts.insert(a.email) }
+        }
+        .onDrag { NSItemProvider(object: (MailStore.accountDragPrefix + a.email) as NSString) }
+        .modifier(AccountDropTarget(email: a.email))
+        .contextMenu {
+            Button("Flytt opp") { store.moveAccount(email: a.email, by: -1) }
+                .disabled(index == 0)
+            Button("Flytt ned") { store.moveAccount(email: a.email, by: 1) }
+                .disabled(index >= store.accounts.count - 1)
+            Divider()
+            Button("Flytt øverst") { store.moveAccount(email: a.email, to: 0) }
+                .disabled(index == 0)
+            Button("Flytt nederst") { store.moveAccount(email: a.email, to: store.accounts.count - 1) }
+                .disabled(index >= store.accounts.count - 1)
         }
         if expanded {
             VStack(alignment: .leading, spacing: 1) {
@@ -515,7 +583,7 @@ struct FolderPane: View {
                          title: title ?? folder.displayName,
                          depth: depth,
                          selected: active && !store.unified && folder == store.selectedFolder
-                            && !(folder.kind == .inbox && store.unreadOnly),
+                            && !(folder.kind == .inbox && (store.unreadOnly || store.smartViewActive)),
                          count: count(folder, in: a),
                          disclosure: disclosure,
                          onDisclosure: {
@@ -547,6 +615,33 @@ struct FolderPane: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Kontoinnstillinger")
+    }
+}
+
+/// Kontooverskriften tar imot en annen konto som dras dit: den legges på denne kontoens plass.
+private struct AccountDropTarget: ViewModifier {
+    @EnvironmentObject var store: MailStore
+    let email: String
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.accent).frame(height: 2).opacity(targeted ? 1 : 0)
+            }
+            .onDrop(of: [UTType.plainText], isTargeted: $targeted) { providers in
+                guard let provider = providers.first else { return false }
+                _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                    guard let text = object as? String, text.hasPrefix(MailStore.accountDragPrefix) else { return }
+                    let dragged = String(text.dropFirst(MailStore.accountDragPrefix.count))
+                    DispatchQueue.main.async {
+                        guard dragged != email,
+                              let to = store.accounts.firstIndex(where: { $0.email == email }) else { return }
+                        withAnimation(.easeInOut(duration: 0.15)) { store.moveAccount(email: dragged, to: to) }
+                    }
+                }
+                return true
+            }
     }
 }
 
@@ -599,7 +694,7 @@ private struct CountBadge: View {
     }
 }
 
-private struct FolderRow: View {
+struct FolderRow: View {
     let icon: String
     let title: String
     var depth = 0
@@ -657,6 +752,7 @@ private struct FolderRow: View {
 
 struct MessageListPane: View {
     @EnvironmentObject var store: MailStore
+    @AppStorage(Triage.badgesKey) private var showPriority = true
 
     private var unreadInFolder: Int {
         if store.unified { return store.allInboxesUnread }
@@ -676,6 +772,7 @@ struct MessageListPane: View {
                 }
                 .layoutPriority(1)
                 ListSearchField()
+                SearchFilterButton()
                 Button { store.threadsEnabled.toggle() } label: {
                     Image(systemName: store.threadsEnabled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                         .font(.system(size: 13))
@@ -683,19 +780,14 @@ struct MessageListPane: View {
                 }
                 .buttonStyle(.borderless)
                 .help(store.threadsEnabled ? "Vis hver e-post for seg" : "Samle e-post i samtaler")
-                Picker("", selection: $store.unreadOnly) {
-                    Text("Alle").tag(false)
-                    Text("Uleste").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
             }
             .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
+            ListFilterChips()
             Divider()
 
             AIFilterBanner()
-            let groups = DateGroup.group(store.visibleMessages)
+            CategoryBar()
+            let groups = store.listGroups(store.visibleMessages)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -715,7 +807,9 @@ struct MessageListPane: View {
                                            threadCount: thread.count,
                                            people: ThreadRowInfo.people(thread, recipients: store.showsRecipients),
                                            accountTag: store.unified ? store.account(email: msg.accountEmail)?.label : nil,
-                                           snoozedUntil: store.snoozedUntil(msg))
+                                           snoozedUntil: store.snoozedUntil(msg),
+                                           priority: showPriority ? store.priority(of: msg) : nil,
+                                           reminder: FollowUpStore.shared.item(for: msg.messageID)?.due)
                                     .id(msg.uid)
                                     .onTapGesture(count: 2) {
                                         store.selection = [msg.uid]
@@ -800,11 +894,17 @@ struct MessageRow: View {
     var accountTag: String? = nil
     /// Når en utsatt e-post kommer tilbake (vises i «Utsatt»).
     var snoozedUntil: Date? = nil
+    /// Prioritet (merket «P1 Høy», «P2 Middels» eller «P3 Lav»).
+    var priority: Priority? = nil
+    /// Påminnelse satt på e-posten.
+    var reminder: Date? = nil
     @State private var hovering = false
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @AppStorage(PreviewLines.key) private var previewLines = PreviewLines.standard
 
     private var design: AppDesign { AppDesign.from(designRaw) }
     private var compact: Bool { design.compact }
+    private var lines: Int { max(0, min(previewLines, PreviewLines.max)) }
     private var solid: Bool { selected && design.solidSelection }
 
     private var person: String {
@@ -859,6 +959,15 @@ struct MessageRow: View {
                             .help("\(threadCount) e-poster i samtalen")
                     }
                     Spacer(minLength: 4)
+                    if let reminder {
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(solid ? .white : Theme.accent)
+                            .help("Påminnelse \(LaterTimes.describe(reminder))")
+                    }
+                    if let priority {
+                        PriorityBadge(priority: priority, compact: compact)
+                    }
                     if message.flagged && !message.seen {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10))
@@ -875,10 +984,11 @@ struct MessageRow: View {
                     (Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
                         .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
                         .foregroundColor(message.seen || solid ? primary : Theme.accentText)
-                     + Text(message.preview.isEmpty ? "" : "   " + message.preview)
+                     + Text(message.preview.isEmpty || lines == 0 ? "" : "   " + message.preview)
                         .font(.system(size: 11.5))
                         .foregroundColor(secondary))
-                        .lineLimit(1)
+                        .lineLimit(Swift.max(1, lines))
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
@@ -887,11 +997,11 @@ struct MessageRow: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !message.preview.isEmpty {
+                    if !message.preview.isEmpty && lines > 0 {
                         Text(message.preview)
                             .font(.system(size: 11.5))
                             .foregroundColor(secondary)
-                            .lineLimit(2)
+                            .lineLimit(lines)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -992,6 +1102,8 @@ struct MessageDetailView: View {
     /// false når emnet allerede står over samtalen.
     var showSubject = true
     @State private var plainTextOnly: Bool
+    @AppStorage(AIDraftSettings.key) private var aiDraft = true
+    @AppStorage(AIDraftSettings.actionsKey) private var aiActions = true
 
     init(message: MessageBody, assessment: SafetyAssessment,
          windowUID: UInt32? = nil, windowFolder: MailFolder? = nil, closeWindow: (() -> Void)? = nil,
@@ -1072,6 +1184,14 @@ struct MessageDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
                 .padding(.horizontal, 14)
 
+            if aiActions {
+                SuggestedActionsBar(message: message, inWindow: inWindow)
+                    .padding(.horizontal, 14).padding(.top, 10)
+            }
+            if !inWindow && aiDraft && store.likelyNeedsReply(message) {
+                AIDraftPanel(message: message)
+                    .padding(.horizontal, 14).padding(.top, 10)
+            }
             if !inWindow {
                 QuickReplyBox(message: message)
                     .padding(.horizontal, 14).padding(.top, 10)
@@ -1102,6 +1222,14 @@ struct MessageDetailView: View {
             }
 
             header
+            if let sec = message.security {
+                VStack(alignment: .leading, spacing: 3) { SecurityBadge(info: sec) }
+                    .padding(.horizontal, 20).padding(.top, 8)
+            }
+            if let ics = message.calendar, let invite = CalendarInvite.parse(ics) {
+                InviteCard(invite: invite, message: message)
+                    .padding(.horizontal, 20).padding(.top, 10)
+            }
             EmailAIBar(message: message, onReply: { text in
                 compose {
                     store.reply(to: message)
@@ -1406,6 +1534,7 @@ enum Panels {
     static let list = "panel.list.v1"
     static let reader = "panel.reader.v1"
     static let contact = "contactPanel.v1"
+    static let overview = "panel.overview.v1"
 }
 
 /// Av/på for panelene. Brukes både i «Vis»-menyen og i knappen i verktøylinja.
@@ -1414,6 +1543,7 @@ struct PanelToggles: View {
     @AppStorage(Panels.list) private var showList = true
     @AppStorage(Panels.reader) private var showReader = true
     @AppStorage(Panels.contact) private var showContact = true
+    @AppStorage(Panels.overview) private var showOverview = true
     var withShortcuts = false
 
     var body: some View {
@@ -1421,9 +1551,10 @@ struct PanelToggles: View {
         toggle("E-postliste", $showList, "2")
         toggle("Lesefelt", $showReader, "3")
         toggle("Avsenderpanel", $showContact, "4")
+        toggle("Oversikt (AI-dashbord)", $showOverview, "6")
         Divider()
         Button("Vis alle panelene") {
-            showFolders = true; showList = true; showReader = true; showContact = true
+            showFolders = true; showList = true; showReader = true; showContact = true; showOverview = true
         }
     }
 
@@ -1434,4 +1565,12 @@ struct PanelToggles: View {
             Toggle(title, isOn: on)
         }
     }
+}
+
+/// Hvor mange linjer forhåndsvisning hver e-post viser i lista (Innstillinger → Generelt).
+enum PreviewLines {
+    static let key = "previewLines.v1"
+    static let standard = 2
+    static let max = 5
+    static func title(_ n: Int) -> String { n == 0 ? "Ingen" : n == 1 ? "1 linje" : "\(n) linjer" }
 }

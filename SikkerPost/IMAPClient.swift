@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Et svar fra IMAP-serveren. `literals` er rådata (f.eks. selve e-posten) som fulgte med.
 struct IMAPResponse {
@@ -12,22 +13,59 @@ actor IMAPClient {
     private var tagCounter = 0
     /// Gmail har egne utvidelser (X-GM-THRID) som gir samtale-ID direkte.
     let isGmail: Bool
+    /// Forbindelser fra `connect` legges tilbake i bassenget (IMAPPool) ved `logout`, så neste
+    /// handling slipper ny TLS-oppkobling og innlogging. nil = egen forbindelse som kobles fra.
+    private let poolKey: String?
+    /// Mappen som er åpen nå, og om den er åpnet skrivebeskyttet (EXAMINE).
+    private var selected: (mailbox: String, readOnly: Bool)?
+    /// Når forbindelsen sist ble lagt tilbake i bassenget.
+    private var idleSince = Date()
 
-    private init(conn: SecureConnection, isGmail: Bool) {
+    private init(conn: SecureConnection, isGmail: Bool, poolKey: String?) {
         self.conn = conn
         self.isGmail = isGmail
+        self.poolKey = poolKey
     }
 
+    /// Gir en innlogget forbindelse: en ledig fra bassenget hvis det finnes en som virker, ellers en ny.
+    /// Kall `logout()` når du er ferdig, så kan den brukes om igjen.
     static func connect(account: Account, password: String) async throws -> IMAPClient {
+        let key = poolKey(account: account, password: password)
+        while let client = await IMAPPool.shared.take(key) {
+            if await client.stillAlive() { return client }
+            client.forceClose()
+        }
+        return try await openNew(account: account, password: password, poolKey: key)
+    }
+
+    /// En egen forbindelse som ikke deles (brukes til å vente på ny e-post med IDLE).
+    static func connectDedicated(account: Account, password: String) async throws -> IMAPClient {
+        try await openNew(account: account, password: password, poolKey: nil)
+    }
+
+    /// Nøkkelen i bassenget. Passordet er med (som SHA-256), så et nytt passord gir nye forbindelser.
+    private static func poolKey(account: Account, password: String) -> String {
+        let digest = SHA256.hash(data: Data("\(account.email)|\(account.imapHost)|\(account.username)|\(password)".utf8))
+        return account.email.lowercased() + "#" + digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func openNew(account: Account, password: String, poolKey: String?) async throws -> IMAPClient {
         guard account.imapPort == 993 else {
             throw MailError.insecureServer("IMAP må bruke port 993 (kryptert).")
         }
         let conn = SecureConnection(host: account.imapHost, port: account.imapPort)
         conn.startTLS()
         let host = account.imapHost.lowercased()
-        let client = IMAPClient(conn: conn, isGmail: host.hasSuffix("gmail.com") || host.hasSuffix("googlemail.com"))
+        let client = IMAPClient(conn: conn, isGmail: host.hasSuffix("gmail.com") || host.hasSuffix("googlemail.com"),
+                                poolKey: poolKey)
         try await client.readGreeting()
-        try await client.login(username: account.username, password: password)
+        if account.usesGoogle {
+            // «password» er her refresh token fra Google-innloggingen.
+            let token = try await GoogleOAuth.accessToken(refreshToken: password)
+            try await client.authenticateXOAUTH2(user: account.email, token: token)
+        } else {
+            try await client.login(username: account.username, password: password)
+        }
         return client
     }
 
@@ -45,10 +83,56 @@ actor IMAPClient {
         _ = try await command("LOGIN \(quote(username)) \(quote(password))", redactInErrors: true)
     }
 
+    /// Innlogging med Google (SASL XOAUTH2, med svaret direkte i kommandoen).
+    private func authenticateXOAUTH2(user: String, token: String) async throws {
+        tagCounter += 1
+        let tag = String(format: "A%04d", tagCounter)
+        try await conn.write("\(tag) AUTHENTICATE XOAUTH2 \(GoogleOAuth.xoauth2(user: user, token: token))\r\n")
+        while true {
+            let line = try await conn.readLine()
+            if line.hasPrefix("+") {
+                // Feil: serveren sender detaljer og venter på en tom linje før den svarer NO.
+                try await conn.write("\r\n")
+                continue
+            }
+            if line.hasPrefix(tag + " ") {
+                if line.dropFirst(tag.count + 1).uppercased().hasPrefix("OK") { return }
+                throw MailError.server("Google godtok ikke innloggingen. Fjern kontoen og logg inn med Google på nytt.")
+            }
+        }
+    }
+
+    /// Ferdig med forbindelsen. Er den fra bassenget og i orden, legges den tilbake dit (forblir innlogget
+    /// i noen minutter). Ellers logges det ut.
     func logout() async {
-        _ = try? await command("LOGOUT")
+        if let poolKey, !conn.broken {
+            idleSince = Date()
+            await IMAPPool.shared.put(self, key: poolKey)
+            return
+        }
+        await reallyLogout()
+    }
+
+    /// Logger ut og lukker forbindelsen.
+    func reallyLogout() async {
+        if !conn.broken { _ = try? await command("LOGOUT") }
         conn.close()
     }
+
+    /// Lever forbindelsen fortsatt? Brukt før en ledig forbindelse tas i bruk igjen.
+    /// NOOP tar også imot meldinger serveren har sendt mens den lå ledig.
+    func stillAlive() async -> Bool {
+        guard !conn.broken else { return false }
+        if Date().timeIntervalSince(idleSince) < 2 { return true }
+        do {
+            _ = try await command("NOOP", timeout: 8)
+            return !conn.broken
+        } catch {
+            return false
+        }
+    }
+
+    nonisolated var isBroken: Bool { conn.broken }
 
     /// Velger innboksen og returnerer antall meldinger.
     func selectInbox() async throws -> Int {
@@ -57,14 +141,25 @@ actor IMAPClient {
 
     /// Velger en mappe. `readOnly` (EXAMINE) endrer ingenting på serveren.
     func select(_ mailbox: String, readOnly: Bool) async throws -> Int {
+        selected = nil
         let responses = try await command("\(readOnly ? "EXAMINE" : "SELECT") \(quote(mailbox))")
+        selected = (mailbox, readOnly)
+        // Den siste EXISTS gjelder (en gjenbrukt forbindelse kan ha eldre beskjeder først).
+        var exists = 0
         for r in responses {
             let parts = r.text.split(separator: " ")
             if parts.count >= 3, parts[0] == "*", parts[2].uppercased() == "EXISTS", let n = Int(parts[1]) {
-                return n
+                exists = n
             }
         }
-        return 0
+        return exists
+    }
+
+    /// Sørger for at mappen er åpen. Hopper over SELECT hvis den allerede er åpen
+    /// (en mappe åpnet for skriving kan også leses).
+    private func ensureSelected(_ mailbox: String, readOnly: Bool) async throws {
+        if let s = selected, s.mailbox == mailbox, readOnly || !s.readOnly { return }
+        _ = try await select(mailbox, readOnly: readOnly)
     }
 
     /// Henter avsender/emne/dato for de nyeste `count` meldingene i en mappe.
@@ -79,7 +174,7 @@ actor IMAPClient {
     /// Henter oversikten (avsender, emne, dato …) for bestemte e-poster, f.eks. treff fra et søk.
     func fetchSummaries(mailbox: String, uids: [UInt32]) async throws -> [MessageSummary] {
         guard !uids.isEmpty else { return [] }
-        _ = try await select(mailbox, readOnly: true)
+        try await ensureSelected(mailbox, readOnly: true)
         var result: [MessageSummary] = []
         for chunk in Self.chunks(uids) {
             result += Self.parseSummaries(try await command("UID FETCH \(chunk) \(summaryItems)"))
@@ -88,13 +183,13 @@ actor IMAPClient {
     }
 
     private var summaryItems: String {
-        "(UID FLAGS\(isGmail ? " X-GM-THRID" : "") BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING MESSAGE-ID IN-REPLY-TO REFERENCES X-SPAM-FLAG X-SPAM-STATUS LIST-UNSUBSCRIBE PRECEDENCE)] BODY.PEEK[TEXT]<0.3000>)"
+        "(UID FLAGS RFC822.SIZE\(isGmail ? " X-GM-THRID" : "") BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE REPLY-TO AUTHENTICATION-RESULTS CONTENT-TYPE CONTENT-TRANSFER-ENCODING MESSAGE-ID IN-REPLY-TO REFERENCES X-SPAM-FLAG X-SPAM-STATUS LIST-UNSUBSCRIBE PRECEDENCE)] BODY.PEEK[TEXT]<0.3000>)"
     }
 
     /// Alle e-poster i mappen som hører til samme Gmail-samtale.
     func searchGmailThread(_ threadID: UInt64, in mailbox: String) async throws -> [UInt32] {
         guard isGmail else { return [] }
-        _ = try await select(mailbox, readOnly: true)
+        try await ensureSelected(mailbox, readOnly: true)
         let responses = try await command("UID SEARCH X-GM-THRID \(threadID)")
         var uids: [UInt32] = []
         for r in responses where r.text.uppercased().hasPrefix("* SEARCH") {
@@ -107,10 +202,12 @@ actor IMAPClient {
 
     private static func parseSummaries(_ responses: [IMAPResponse]) -> [MessageSummary] {
         var result: [MessageSummary] = []
-        for r in responses where r.text.contains(" FETCH (") {
+        for r in responses where r.text.contains(" FETCH (") && !r.literals.isEmpty {
             guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
+            let size = Int(Self.number(after: "RFC822.SIZE ", in: r.text.uppercased()) ?? 0)
             let seen = r.text.range(of: "\\Seen", options: .caseInsensitive) != nil
             let flagged = r.text.range(of: "\\Flagged", options: .caseInsensitive) != nil
+            let answered = r.text.range(of: "\\Answered", options: .caseInsensitive) != nil
             // Hvilken literal er hodet og hvilken er teksten? Rekkefølgen følger svaret fra serveren.
             let upper = r.text.uppercased()
             let headerPos = upper.range(of: "BODY[HEADER")?.lowerBound
@@ -129,7 +226,7 @@ actor IMAPClient {
                 contentType: MIME.header("content-type", in: headers) ?? "",
                 transferEncoding: MIME.header("content-transfer-encoding", in: headers) ?? "",
                 start: textData, maxLength: 1200)
-            let preview = String(snippet.prefix(180))
+            let preview = String(snippet.prefix(500))
             let spamFlag = (MIME.header("x-spam-flag", in: headers) ?? "").lowercased().contains("yes")
                 || (MIME.header("x-spam-status", in: headers) ?? "").lowercased().hasPrefix("yes")
             let bulk = MIME.header("list-unsubscribe", in: headers) != nil
@@ -141,7 +238,7 @@ actor IMAPClient {
             result.append(MessageSummary(uid: uid,
                                          from: from.isEmpty ? "(ukjent avsender)" : from,
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
-                                         date: date, seen: seen, flagged: flagged,
+                                         date: date, seen: seen, flagged: flagged, answered: answered,
                                          replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
                                          authResults: MIME.header("authentication-results", in: headers) ?? "",
                                          to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? ""),
@@ -152,7 +249,8 @@ actor IMAPClient {
                                          messageID: MIME.header("message-id", in: headers) ?? "",
                                          inReplyTo: MIME.header("in-reply-to", in: headers) ?? "",
                                          references: MIME.header("references", in: headers) ?? "",
-                                         gmThreadID: thread))
+                                         gmThreadID: thread,
+                                         size: size))
         }
         return result.sorted { $0.uid > $1.uid }
     }
@@ -164,22 +262,60 @@ actor IMAPClient {
 
     /// Gir en mappe nytt navn (begge navn kodet som modified UTF-7).
     func renameFolder(_ path: String, to newPath: String) async throws {
+        selected = nil
         try await command("RENAME \(quote(path)) \(quote(newPath))")
     }
 
     /// Sletter en mappe på serveren.
     func deleteFolder(_ path: String) async throws {
+        selected = nil
         try await command("DELETE \(quote(path))")
     }
 
     /// Henter hele meldingen. Meldingen markeres samtidig som lest.
     func fetchMessage(uid: UInt32, mailbox: String = "INBOX") async throws -> MessageBody {
-        _ = try await select(mailbox, readOnly: false)
+        try await ensureSelected(mailbox, readOnly: false)
         let responses = try await command("UID FETCH \(uid) (BODY[])")
-        guard let raw = responses.first(where: { $0.text.contains(" FETCH (") })?.literals.first else {
+        guard let raw = responses.first(where: { $0.text.contains(" FETCH (") && !$0.literals.isEmpty })?.literals.first else {
             throw MailError.server("Fant ikke meldingen.")
         }
         return MIME.parseMessage(raw)
+    }
+
+    /// Antall uleste i mange mapper på én gang. Alle STATUS-kommandoene sendes samlet, og svarene leses
+    /// etterpå, så det tar omtrent like lang tid som én mappe. Mapper som feiler, er ikke med.
+    func unseenCounts(_ mailboxes: [String]) async throws -> [String: Int] {
+        guard !mailboxes.isEmpty else { return [:] }
+        var tags: [String] = []
+        var batch = ""
+        for m in mailboxes {
+            let cmd = "STATUS \(quote(m)) (UNSEEN)"
+            guard !cmd.contains("\r"), !cmd.contains("\n") else { throw MailError.invalidInput("Ugyldige tegn i mappenavn.") }
+            tagCounter += 1
+            let tag = String(format: "A%04d", tagCounter)
+            tags.append(tag)
+            batch += "\(tag) \(cmd)\r\n"
+        }
+        try await conn.write(batch)
+        // Serveren svarer i samme rekkefølge: «* STATUS …» før den tilhørende «A00x OK».
+        var result: [String: Int] = [:]
+        var remaining = Dictionary(uniqueKeysWithValues: tags.enumerated().map { ($1, $0) })
+        var pendingCount: Int?
+        while !remaining.isEmpty {
+            let r = try await readResponse()
+            let upper = r.text.uppercased()
+            if upper.hasPrefix("* STATUS") {
+                if let n = Self.number(after: "UNSEEN ", in: upper) { pendingCount = Int(n) }
+                continue
+            }
+            guard let space = r.text.firstIndex(of: " "),
+                  let i = remaining.removeValue(forKey: String(r.text[..<space])) else { continue }
+            if r.text[r.text.index(after: space)...].uppercased().hasPrefix("OK"), let n = pendingCount {
+                result[mailboxes[i]] = n
+            }
+            pendingCount = nil
+        }
+        return result
     }
 
     /// Antall uleste meldinger i en mappe (uten å åpne den).
@@ -201,7 +337,9 @@ actor IMAPClient {
 
     /// Åpner mappen uten å endre noe, og returnerer UID-en neste nye e-post vil få.
     func uidNext(_ mailbox: String) async throws -> UInt32 {
+        selected = nil
         let responses = try await command("EXAMINE \(quote(mailbox))")
+        selected = (mailbox, true)
         for r in responses {
             if let n = Self.number(after: "[UIDNEXT ", in: r.text.uppercased()) { return n }
         }
@@ -277,12 +415,21 @@ actor IMAPClient {
 
     /// Henter hele e-posten slik den ligger på serveren, uten å merke den som lest.
     func fetchRaw(uid: UInt32, mailbox: String) async throws -> Data {
-        _ = try await select(mailbox, readOnly: true)
+        try await ensureSelected(mailbox, readOnly: true)
         let responses = try await command("UID FETCH \(uid) (BODY.PEEK[])")
-        guard let raw = responses.first(where: { $0.text.contains(" FETCH (") })?.literals.first else {
+        guard let raw = responses.first(where: { $0.text.contains(" FETCH (") && !$0.literals.isEmpty })?.literals.first else {
             throw MailError.server("Fant ikke meldingen.")
         }
         return raw
+    }
+
+    /// Henter og tolker en e-post på forhånd uten å merke den som lest (så den vises med en gang når
+    /// du klikker på den). Kryptert e-post hoppes over, så nøkkelringen ikke spør om noe du ikke har bedt om.
+    func prefetchMessage(uid: UInt32, mailbox: String) async throws -> MessageBody? {
+        let raw = try await fetchRaw(uid: uid, mailbox: mailbox)
+        let head = MIME.latin1(raw.prefix(16 * 1024)).lowercased()
+        if head.contains("pkcs7-mime") || head.contains("multipart/encrypted") { return nil }
+        return MIME.parseMessage(raw)
     }
 
     /// UID-ene til e-post med en bestemt Message-ID i mappen.
@@ -325,22 +472,51 @@ actor IMAPClient {
     /// Adressene du har sendt e-post til (fra de siste `limit` sendte meldingene).
     /// Brukes til å kjenne igjen avsendere. Holdes bare i minnet.
     func sentRecipients(sentFolder: String, limit: Int) async throws -> Set<String> {
+        var result = Set<String>()
+        for block in try await sentHeaders(sentFolder: sentFolder, limit: limit) {
+            result.formUnion(Safety.emailAddresses(in: block.header))
+        }
+        return result
+    }
+
+    /// Til- og Kopi-feltene (med navn) og datoen for de siste e-postene i Sendt. Brukes av adresseboka.
+    func sentHeaders(sentFolder: String, limit: Int) async throws -> [(header: String, date: Date?)] {
         let exists = try await select(sentFolder, readOnly: true)
         guard exists > 0 else { return [] }
         let start = max(1, exists - limit + 1)
-        let responses = try await command("FETCH \(start):\(exists) (BODY.PEEK[HEADER.FIELDS (TO CC)])")
-        var result = Set<String>()
+        let responses = try await command("FETCH \(start):\(exists) (BODY.PEEK[HEADER.FIELDS (TO CC DATE)])")
+        var result: [(String, Date?)] = []
         for r in responses {
             for literal in r.literals {
-                result.formUnion(Safety.emailAddresses(in: MIME.latin1(literal)))
+                let h = MIME.parseHeaders(literal)
+                let to = [MIME.header("to", in: h), MIME.header("cc", in: h)].compactMap { $0 }
+                    .map(MIME.decodeEncodedWords).joined(separator: ", ")
+                result.append((to, MIME.parseDate(MIME.header("date", in: h) ?? "")))
             }
         }
         return result
     }
 
+    /// Av disse e-postene: de som har vedlegg (ser på BODYSTRUCTURE, uten å laste ned innholdet).
+    func withAttachments(_ uids: [UInt32], in mailbox: String) async throws -> [UInt32] {
+        guard !uids.isEmpty else { return [] }
+        try await ensureSelected(mailbox, readOnly: true)
+        var out: [UInt32] = []
+        for chunk in Self.chunks(uids) {
+            for r in try await command("UID FETCH \(chunk) (UID BODYSTRUCTURE)") where r.text.contains(" FETCH (") {
+                guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
+                let s = (r.text + r.literals.map { MIME.latin1($0) }.joined()).uppercased()
+                if s.contains("\"ATTACHMENT\"") || s.contains("(\"FILENAME\"") || s.contains("\"APPLICATION\" \"PDF\"") {
+                    out.append(uid)
+                }
+            }
+        }
+        return out
+    }
+
     /// Flytter en melding fra én mappe til en annen.
     func move(uid: UInt32, from source: String, to folder: String) async throws {
-        _ = try await select(source, readOnly: false)
+        try await ensureSelected(source, readOnly: false)
         do {
             try await command("UID MOVE \(uid) \(quote(folder))")
         } catch {
@@ -362,7 +538,7 @@ actor IMAPClient {
 
     /// Finner UID-ene til e-postene i mappen som passer med alle kriteriene.
     func searchUIDs(_ mailbox: String, terms: [SearchTerm]) async throws -> [UInt32] {
-        _ = try await select(mailbox, readOnly: true)
+        try await ensureSelected(mailbox, readOnly: true)
         let responses = try await searchCommand(terms.isEmpty ? [SearchTerm(key: "ALL")] : terms)
         var uids: [UInt32] = []
         for r in responses where r.text.uppercased().hasPrefix("* SEARCH") {
@@ -376,7 +552,7 @@ actor IMAPClient {
     /// Legger til eller fjerner et flagg (f.eks. `\\Seen`) på mange e-poster.
     func setFlag(_ flag: String, on: Bool, uids: [UInt32], in mailbox: String) async throws {
         guard !uids.isEmpty else { return }
-        _ = try await select(mailbox, readOnly: false)
+        try await ensureSelected(mailbox, readOnly: false)
         for chunk in Self.chunks(uids) {
             try await command("UID STORE \(chunk) \(on ? "+" : "-")FLAGS.SILENT (\(flag))")
         }
@@ -385,7 +561,7 @@ actor IMAPClient {
     /// Flytter mange e-poster til en annen mappe.
     func move(uids: [UInt32], from source: String, to folder: String) async throws {
         guard !uids.isEmpty else { return }
-        _ = try await select(source, readOnly: false)
+        try await ensureSelected(source, readOnly: false)
         for chunk in Self.chunks(uids) {
             do {
                 try await command("UID MOVE \(chunk) \(quote(folder))")
@@ -400,7 +576,7 @@ actor IMAPClient {
     /// Sletter mange e-poster for godt (brukes bare i mappen «Slettede elementer»).
     func expunge(uids: [UInt32], in mailbox: String) async throws {
         guard !uids.isEmpty else { return }
-        _ = try await select(mailbox, readOnly: false)
+        try await ensureSelected(mailbox, readOnly: false)
         for chunk in Self.chunks(uids) {
             try await command("UID STORE \(chunk) +FLAGS.SILENT (\\Deleted)")
             _ = try? await command("UID EXPUNGE \(chunk)")
@@ -418,17 +594,21 @@ actor IMAPClient {
         let allowedKeys: Set<String> = ["ALL", "SEEN", "UNSEEN", "FLAGGED", "UNFLAGGED", "FROM", "TO",
                                          "SUBJECT", "TEXT", "BEFORE", "SINCE", "OR",
                                          "HEADER MESSAGE-ID", "HEADER REFERENCES", "HEADER IN-REPLY-TO"]
+        // Alt sjekkes før noe sendes, så forbindelsen aldri blir stående midt i en kommando.
+        for term in terms {
+            guard allowedKeys.contains(term.key) else { throw MailError.invalidInput("Ukjent søk.") }
+            if term.key == "BEFORE" || term.key == "SINCE",
+               let value = term.value, !value.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
+                throw MailError.invalidInput("Ugyldig dato.")
+            }
+        }
         tagCounter += 1
         let tag = String(format: "A%04d", tagCounter)
         var pending = "\(tag) UID SEARCH CHARSET UTF-8"
         for term in terms {
-            guard allowedKeys.contains(term.key) else { throw MailError.invalidInput("Ukjent søk.") }
             pending += " \(term.key)"
             guard let value = term.value else { continue }
             if term.key == "BEFORE" || term.key == "SINCE" {
-                guard value.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else {
-                    throw MailError.invalidInput("Ugyldig dato.")
-                }
                 pending += " \(value)"
                 continue
             }
@@ -489,7 +669,7 @@ actor IMAPClient {
     }
 
     @discardableResult
-    private func command(_ cmd: String, redactInErrors: Bool = false) async throws -> [IMAPResponse] {
+    private func command(_ cmd: String, redactInErrors: Bool = false, timeout: TimeInterval = 60) async throws -> [IMAPResponse] {
         guard !cmd.contains("\r"), !cmd.contains("\n") else {
             throw MailError.invalidInput("Ugyldige tegn i kommando.")
         }
@@ -499,7 +679,7 @@ actor IMAPClient {
 
         var responses: [IMAPResponse] = []
         while true {
-            let response = try await readResponse()
+            let response = try await readResponse(timeout: timeout)
             if response.text.hasPrefix(tag + " ") {
                 let status = response.text.dropFirst(tag.count + 1)
                 if status.uppercased().hasPrefix("OK") {
@@ -517,15 +697,15 @@ actor IMAPClient {
     }
 
     /// Leser ett komplett svar, inkludert eventuelle {n}-literals.
-    private func readResponse() async throws -> IMAPResponse {
+    private func readResponse(timeout: TimeInterval = 60) async throws -> IMAPResponse {
         var text = ""
         var literals: [Data] = []
-        var line = try await conn.readLine()
+        var line = try await conn.readLine(timeout: timeout)
         while true {
             text += line
             guard let size = Self.literalSize(line) else { break }
             literals.append(try await conn.readBytes(size))
-            line = try await conn.readLine()
+            line = try await conn.readLine(timeout: timeout)
         }
         return IMAPResponse(text: text, literals: literals)
     }

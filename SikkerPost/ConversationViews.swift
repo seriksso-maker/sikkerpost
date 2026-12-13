@@ -52,6 +52,12 @@ struct ConversationHeader: View {
                                                 mine: isMine(item))
                                 .id(item.id)
                                 .onTapGesture { Task { await store.focusConversation(item) } }
+                                .contextMenu {
+                                    if let uid = item.listUID {
+                                        Button("Merk som lest") { Task { await store.setSeen(true, uids: [uid]) } }
+                                        Button("Merk som ulest") { Task { await store.setSeen(false, uids: [uid]) } }
+                                    }
+                                }
                             if item.id != store.conversation.last?.id { Divider() }
                         }
                     }
@@ -64,6 +70,9 @@ struct ConversationHeader: View {
                 .onChange(of: store.conversationFocus) { f in
                     if let f { proxy.scrollTo(f) }
                 }
+            }
+            if store.conversation.count > 1 {
+                ThreadSummaryBar()
             }
         }
         .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)

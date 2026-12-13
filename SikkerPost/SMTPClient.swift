@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 import UniformTypeIdentifiers
 import AppKit
@@ -14,6 +15,11 @@ struct OutgoingMessage {
     var messageID: String? = nil
     /// HTML-utgaven. Når den finnes sendes både tekst og HTML (multipart/alternative).
     var html: String? = nil
+    /// Svar på en kalenderinvitasjon (iCalendar, METHOD:REPLY). Sendes som text/calendar ved siden av teksten.
+    var calendar: String? = nil
+    /// S/MIME: signer med sertifikatet ditt / krypter til mottakerne.
+    var sign = false
+    var encrypt = false
 }
 
 /// En fil som skal sendes med e-posten. Holdes bare i minnet til e-posten er sendt.
@@ -59,13 +65,42 @@ struct OutgoingAttachment: Identifiable, Hashable {
 /// port 465 bruker TLS fra start, port 587 krever STARTTLS ellers avbrytes sendingen.
 enum SMTPClient {
 
-    static func send(_ message: OutgoingMessage, account: Account, password: String) async throws {
-        try await sendRaw(build(message, account: account), recipients: message.to + message.cc,
-                          account: account, password: password)
+    /// Sender e-posten og gir tilbake den ferdige e-posten (til kopien i Sendt).
+    @discardableResult
+    static func send(_ message: OutgoingMessage, account: Account, password: String) async throws -> String {
+        var raw = build(message, account: account)
+        if message.sign || message.encrypt {
+            let identity = SMIME.identity(for: account.email)
+            if message.sign && identity == nil {
+                throw MailError.invalidInput("Fant ikke S/MIME-sertifikatet ditt for \(account.email) i Nøkkelring, så e-posten kan ikke signeres.")
+            }
+            var certs: [SecCertificate] = []
+            if message.encrypt {
+                for r in message.to + message.cc {
+                    guard let c = CertificateBook.certificate(for: r) else {
+                        throw MailError.invalidInput("Mangler sertifikatet til \(r), så e-posten kan ikke krypteres.")
+                    }
+                    certs.append(c)
+                }
+                // Også til deg selv, så du kan lese den i Sendt.
+                var mine: SecCertificate?
+                if let identity { SecIdentityCopyCertificate(identity, &mine) }
+                if let mine = mine ?? CertificateBook.certificate(for: account.email) { certs.append(mine) }
+            }
+            raw = try SMIME.protect(raw, sign: message.sign ? identity : nil, encryptFor: certs)
+        }
+        try await sendRaw(raw, recipients: message.to + message.cc, account: account, password: password)
+        return raw
+    }
+
+    /// Sjekker bare at innloggingen for sending virker (sender ingenting).
+    static func testLogin(account: Account, password: String) async throws {
+        try await sendRaw("", recipients: [account.email], account: account, password: password, loginOnly: true)
     }
 
     /// Sender en ferdig bygget e-post (f.eks. en planlagt e-post hentet fra «Utkast»).
-    static func sendRaw(_ data: String, recipients: [String], account: Account, password: String) async throws {
+    static func sendRaw(_ data: String, recipients: [String], account: Account, password: String,
+                        loginOnly: Bool = false) async throws {
         guard !recipients.isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
         for addr in recipients + [account.email] where !isSafeAddress(addr) {
             throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")
@@ -93,7 +128,15 @@ enum SMTPClient {
 
         // Autentisering – først nå, når forbindelsen garantert er kryptert.
         let authLine = caps.first { $0.uppercased().hasPrefix("AUTH") }?.uppercased() ?? ""
-        if authLine.contains("PLAIN") {
+        if account.usesGoogle {
+            let token = try await GoogleOAuth.accessToken(refreshToken: password)
+            do {
+                _ = try await command(conn, "AUTH XOAUTH2 \(GoogleOAuth.xoauth2(user: account.email, token: token))",
+                                      expect: 235, redact: true)
+            } catch {
+                throw MailError.server("Google godtok ikke innloggingen for sending. Fjern kontoen og logg inn med Google på nytt.")
+            }
+        } else if authLine.contains("PLAIN") {
             let token = Data("\0\(account.username)\0\(password)".utf8).base64EncodedString()
             _ = try await command(conn, "AUTH PLAIN \(token)", expect: 235, redact: true)
         } else if authLine.contains("LOGIN") {
@@ -104,6 +147,10 @@ enum SMTPClient {
             throw MailError.server("Serveren støtter ingen innloggingsmetode appen kjenner.")
         }
 
+        if loginOnly {
+            _ = try? await command(conn, "QUIT", expect: 221)
+            return
+        }
         _ = try await command(conn, "MAIL FROM:<\(account.email)>", expect: 250)
         for r in recipients {
             _ = try await command(conn, "RCPT TO:<\(r)>", expect: 250, alsoOK: [251])
@@ -146,7 +193,13 @@ enum SMTPClient {
         // Selve teksten: bare tekst, eller tekst + HTML (programmet hos mottakeren velger).
         let mainHeaders: String
         let mainBody: String
-        if let html = m.html, !html.isEmpty {
+        if let ics = m.calendar, !ics.isEmpty {
+            let alt = "mailpulse-cal-" + UUID().uuidString
+            mainHeaders = "Content-Type: multipart/alternative; boundary=\"\(alt)\""
+            mainBody = "--\(alt)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text
+                + "\r\n--\(alt)\r\nContent-Type: text/calendar; method=REPLY; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                + base64Lines(Data(ics.utf8)) + "\r\n--\(alt)--"
+        } else if let html = m.html, !html.isEmpty {
             let alt = "mailpulse-alt-" + UUID().uuidString
             let htmlData = Data(html.replacingOccurrences(of: "\r\n", with: "\n")
                                     .replacingOccurrences(of: "\n", with: "\r\n").utf8)

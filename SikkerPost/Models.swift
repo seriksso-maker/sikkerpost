@@ -11,6 +11,10 @@ struct Account: Codable, Equatable {
     var smtpPort: Int = 465          // 465 = implisitt TLS, 587 = STARTTLS (påkrevd)
     /// Signaturen som settes inn nederst i nye e-poster fra denne kontoen.
     var signature: String? = nil
+    /// Innloggingsmåte: nil = passord/app-passord, "google" = Logg inn med Google (refresh token i nøkkelringen).
+    var auth: String? = nil
+
+    var usesGoogle: Bool { auth == GoogleOAuth.authKind }
 
     /// Den gamle nøkkelen fra da appen bare hadde én konto. Leses én gang og flyttes over.
     static let defaultsKey = "account.v1"
@@ -58,7 +62,7 @@ struct Provider: Identifiable, Hashable {
     static let all: [Provider] = [
         Provider(id: "gmail", name: "Gmail", imapHost: "imap.gmail.com", imapPort: 993,
                  smtpHost: "smtp.gmail.com", smtpPort: 465,
-                 note: "Krever totrinnsbekreftelse og et «app-passord» fra myaccount.google.com/apppasswords."),
+                 note: "Logg inn med Google (anbefalt), eller bruk et «app-passord» fra myaccount.google.com/apppasswords (krever totrinnsbekreftelse)."),
         Provider(id: "icloud", name: "iCloud", imapHost: "imap.mail.me.com", imapPort: 993,
                  smtpHost: "smtp.mail.me.com", smtpPort: 587,
                  note: "Lag et app-spesifikt passord på account.apple.com."),
@@ -68,6 +72,9 @@ struct Provider: Identifiable, Hashable {
         Provider(id: "fastmail", name: "Fastmail", imapHost: "imap.fastmail.com", imapPort: 993,
                  smtpHost: "smtp.fastmail.com", smtpPort: 465,
                  note: "Lag et app-passord under Settings → Privacy & Security."),
+        Provider(id: "domeneshop", name: "Domeneshop", imapHost: "imap.domeneshop.no", imapPort: 993,
+                 smtpHost: "smtp.domeneshop.no", smtpPort: 587,
+                 note: "Brukernavnet er det Domeneshop kaller «brukernavn» for e-postkontoen (ofte noe som «navn1x»), og passordet for e-postkontoen."),
         Provider(id: "custom", name: "Annen (IMAP)", imapHost: "", imapPort: 993,
                  smtpHost: "", smtpPort: 465,
                  note: "Fyll inn serverne fra e-postleverandøren din. Kun krypterte porter er tillatt.")
@@ -82,6 +89,8 @@ struct MessageSummary: Identifiable, Hashable {
     var date: Date?
     var seen: Bool
     var flagged: Bool = false
+    /// Du har svart på e-posten (IMAP-flagget \\Answered).
+    var answered: Bool = false
     var replyTo: String = ""
     var authResults: String = ""
     var to: String = ""
@@ -102,6 +111,8 @@ struct MessageSummary: Identifiable, Hashable {
     var inReplyTo: String = ""
     var references: String = ""
     var gmThreadID: UInt64? = nil
+    /// Størrelsen på hele e-posten i byte (RFC822.SIZE). 0 = ukjent.
+    var size: Int = 0
     var id: UInt32 { uid }
     var realUID: UInt32 { serverUID == 0 ? uid : serverUID }
 }
@@ -129,6 +140,10 @@ struct MessageBody {
     var authResults: String = ""
     /// Kontoen e-posten ble hentet fra. Svar sendes fra denne kontoen.
     var accountEmail: String = ""
+    /// Kalenderinvitasjon (text/calendar) i e-posten, hvis den har en.
+    var calendar: String? = nil
+    /// S/MIME: kryptert og/eller signert, og om signaturen stemmer.
+    var security: SecurityInfo? = nil
 }
 
 /// En mappe på e-postserveren.

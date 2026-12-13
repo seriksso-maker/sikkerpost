@@ -64,7 +64,8 @@ final class NewMailWatcher {
         var delay: UInt64 = 10
         while !Task.isCancelled {
             do {
-                let client = try await IMAPClient.connect(account: account, password: try Keychain.password(for: account.email))
+                // Egen forbindelse (ikke fra bassenget), siden den står og venter på ny e-post hele tiden.
+                let client = try await IMAPClient.connectDedicated(account: account, password: try Keychain.password(for: account.email))
                 clients[account.email] = client
                 let canIdle = await client.supportsIdle()
                 delay = 10
@@ -103,8 +104,17 @@ final class NewMailWatcher {
         let summaries = try await client.fetchSummaries(mailbox: "INBOX", uids: Array(first..<next))
         let unseen = summaries.filter { !$0.seen && $0.uid >= previous }
         // Spam flyttes før det varsles, så du ikke får varsel om den.
-        let fresh = await removeSpam(unseen, from: account, client: client)
+        var fresh = await removeSpam(unseen, from: account, client: client)
         SpamFilter.shared.setWatermark(next, for: account.email)
+        // Reglene dine («flytt alt fra X til Y»). Det som flyttes eller merkes lest, varsles ikke.
+        let rules = RuleStore.shared.rules(for: account.email)
+        if !rules.isEmpty, !fresh.isEmpty, let store {
+            let outcome = await RuleRunner.apply(rules, to: fresh, inbox: "INBOX", client: client) {
+                store.folderDisplayName($0, account: account.email)
+            }
+            store.rulesWereApplied(outcome, in: account)
+            fresh = fresh.filter { !outcome.moved.contains($0.uid) && !outcome.markedRead.contains($0.uid) }
+        }
         guard !fresh.isEmpty else { return }
         store?.newMailArrived(in: account, count: fresh.count)
         guard !(NSApp.isActive && store?.isShowingInbox(of: account) == true) else { return }
