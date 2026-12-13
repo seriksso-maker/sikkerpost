@@ -900,9 +900,11 @@ struct MessageRow: View {
     var reminder: Date? = nil
     @State private var hovering = false
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @AppStorage(PreviewLines.key) private var previewLines = PreviewLines.standard
 
     private var design: AppDesign { AppDesign.from(designRaw) }
     private var compact: Bool { design.compact }
+    private var lines: Int { max(0, min(previewLines, PreviewLines.max)) }
     private var solid: Bool { selected && design.solidSelection }
 
     private var person: String {
@@ -982,10 +984,11 @@ struct MessageRow: View {
                     (Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
                         .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
                         .foregroundColor(message.seen || solid ? primary : Theme.accentText)
-                     + Text(message.preview.isEmpty ? "" : "   " + message.preview)
+                     + Text(message.preview.isEmpty || lines == 0 ? "" : "   " + message.preview)
                         .font(.system(size: 11.5))
                         .foregroundColor(secondary))
-                        .lineLimit(1)
+                        .lineLimit(Swift.max(1, lines))
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text(message.subject.isEmpty ? "(uten emne)" : message.subject)
@@ -994,11 +997,11 @@ struct MessageRow: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !message.preview.isEmpty {
+                    if !message.preview.isEmpty && lines > 0 {
                         Text(message.preview)
                             .font(.system(size: 11.5))
                             .foregroundColor(secondary)
-                            .lineLimit(2)
+                            .lineLimit(lines)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1562,4 +1565,12 @@ struct PanelToggles: View {
             Toggle(title, isOn: on)
         }
     }
+}
+
+/// Hvor mange linjer forhåndsvisning hver e-post viser i lista (Innstillinger → Generelt).
+enum PreviewLines {
+    static let key = "previewLines.v1"
+    static let standard = 2
+    static let max = 5
+    static func title(_ n: Int) -> String { n == 0 ? "Ingen" : n == 1 ? "1 linje" : "\(n) linjer" }
 }

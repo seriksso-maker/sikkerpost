@@ -226,7 +226,7 @@ actor IMAPClient {
                 contentType: MIME.header("content-type", in: headers) ?? "",
                 transferEncoding: MIME.header("content-transfer-encoding", in: headers) ?? "",
                 start: textData, maxLength: 1200)
-            let preview = String(snippet.prefix(180))
+            let preview = String(snippet.prefix(500))
             let spamFlag = (MIME.header("x-spam-flag", in: headers) ?? "").lowercased().contains("yes")
                 || (MIME.header("x-spam-status", in: headers) ?? "").lowercased().hasPrefix("yes")
             let bulk = MIME.header("list-unsubscribe", in: headers) != nil

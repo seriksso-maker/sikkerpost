@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(Panels.reader) private var showReader = true
     @AppStorage(Panels.contact) private var showContact = true
     @AppStorage(AppDesign.key) private var design = AppDesign.ren.rawValue
+    @AppStorage(PreviewLines.key) private var previewLines = PreviewLines.standard
     @AppStorage(AppDesign.iconRowKey) private var iconRow = true
     @AppStorage(MailStore.categoriesKey) private var categories = true
     @AppStorage(Panels.overview) private var showOverview = true
@@ -75,6 +76,11 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Forhåndsvisning i lista", selection: $previewLines) {
+                    ForEach(0...PreviewLines.max, id: \.self) { n in Text(PreviewLines.title(n)).tag(n) }
+                }
+                .fixedSize()
+                .help("Hvor mange linjer av teksten i hver e-post som vises under emnet i innboksen.")
                 Toggle("Vis e-post som samtaler (tråder)", isOn: $store.threadsEnabled)
                 Toggle("Sorter innboksen i kategorier (Viktig, Nyhetsbrev, Kvitteringer …)", isOn: $categories)
                 Toggle("Åpne e-post i eget vindu ved klikk", isOn: $store.openInWindow)
