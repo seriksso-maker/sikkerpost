@@ -16,11 +16,14 @@ grep -q "Velkommen til MailPulse" ui.xml || fail "Startskjermen kom ikke opp"
 
 python3 ui.py tap ui.xml "E-postadresse" || fail "Fant ikke e-postfeltet"
 adb shell input text "mailpulse.roeyktest@gmail.com"
-dump 2
+adb shell input keyevent 4
+dump 3
+python3 ui.py texts ui.xml
 python3 ui.py tap ui.xml "App-passord" || fail "Fant ikke passordfeltet"
 adb shell input text "abcdabcdabcdabcd"
 adb shell input keyevent 4
-dump 2
+dump 3
+python3 ui.py texts ui.xml
 python3 ui.py tap ui.xml "Koble til" || fail "Fant ikke Koble til"
 for i in 1 2 3 4 5 6; do
   dump 8
