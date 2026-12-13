@@ -24,6 +24,7 @@ struct OverviewPanel: View {
                 if inbox { inboxCard } else { folderNote }
                 weekCard
                 if inbox { categoriesCard }
+                if inbox { confidenceCard }
                 remindersCard
                 automationCard
             }
@@ -174,6 +175,43 @@ struct OverviewPanel: View {
                     .buttonStyle(.borderless).font(.system(size: 11))
             }
         }
+    }
+
+    /// AI-tillit: hvor sikker sorteringen i kategorier og prioritet er.
+    private var confidenceCard: some View {
+        let sum = store.confidenceSummary
+        let pct = Int((sum.average * 100).rounded())
+        let level = ConfidenceLevel.from(sum.average)
+        return Card(title: "AI-tillit") {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(Theme.line, lineWidth: 7)
+                    Circle().trim(from: 0, to: CGFloat(sum.average))
+                        .stroke(level.color, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 58, height: 58)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(sum.total == 0 ? "–" : "\(pct) %").font(.system(size: 22, weight: .semibold))
+                    Text(sum.total == 0 ? "Ingen e-post ennå" : "\(level.title) sikkerhet")
+                        .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
+                }
+            }
+            ForEach(ConfidenceLevel.allCases, id: \.self) { l in
+                let n = sum.shares[l] ?? 0
+                HStack(spacing: 6) {
+                    Circle().fill(l.color).frame(width: 7, height: 7)
+                    Text(l.title).font(.system(size: 11))
+                    Spacer()
+                    Text(sum.total == 0 ? "0 %" : "\(Int((Double(n) / Double(sum.total) * 100).rounded())) %")
+                        .font(.system(size: 11)).foregroundColor(Theme.neutralText)
+                }
+            }
+            Text("Hvor sikker sorteringen i kategorier og prioritet er, ut fra hvor sterke signalene er. Velger du kategori eller prioritet selv, blir den høy.")
+                .font(.system(size: 10)).foregroundColor(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .help("Lav = e-posten havnet i «Annet» uten klare tegn. Høyreklikk og velg kategori eller prioritet for å rette.")
     }
 
     private var automationCard: some View {

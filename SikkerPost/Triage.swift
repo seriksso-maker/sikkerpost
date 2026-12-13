@@ -368,3 +368,62 @@ enum Insights {
         return Int((Double(seconds) / 60).rounded())
     }
 }
+
+// MARK: - AI-tillit
+
+/// Hvor sikker sorteringen er (kategori og prioritet) for hver e-post.
+enum ConfidenceLevel: CaseIterable {
+    case high, medium, low
+
+    var title: String {
+        switch self {
+        case .high: return "Høy"
+        case .medium: return "Middels"
+        case .low: return "Lav"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .high: return Theme.good
+        case .medium: return Priority.medium.color
+        case .low: return Priority.high.color
+        }
+    }
+
+    static func from(_ score: Double) -> ConfidenceLevel {
+        score >= 0.85 ? .high : (score >= 0.6 ? .medium : .low)
+    }
+}
+
+extension MailStore {
+    /// 0–1: hvor sterkt signal sorteringen bygger på. Ditt eget valg er sikrest; avsenderlister og
+    /// nyhetsbrev-hodet er sterke; ord i emnet er middels; «Annet» er usikkert.
+    func confidence(of m: MessageSummary) -> Double {
+        let addr = MIME.address(from: m.from).lowercased()
+        if Triage.overrides[Triage.key(for: m)] != nil || senderCategories[addr] != nil || m.flagged { return 0.98 }
+        if assessment(for: m).level == .suspicious { return 0.9 }
+        switch category(of: m) {
+        case .social: return 0.95
+        case .newsletter: return m.isBulk ? 0.92 : 0.7
+        case .important: return 0.9
+        case .travel: return Categorizer.travelSenders.contains { addr.contains($0) } ? 0.9 : 0.72
+        case .receipt: return Categorizer.receiptSenders.contains { addr.contains($0) } ? 0.88 : 0.74
+        case .bill: return 0.8
+        case .notification: return AddressBook.isNoReply(addr) ? 0.82 : 0.65
+        case .other, .spam: return 0.45
+        }
+    }
+
+    /// Snitt og fordeling for e-postene som er lastet inn.
+    var confidenceSummary: (average: Double, shares: [ConfidenceLevel: Int], total: Int) {
+        var shares: [ConfidenceLevel: Int] = [:]
+        var sum = 0.0
+        for m in messages {
+            let c = confidence(of: m)
+            sum += c
+            shares[ConfidenceLevel.from(c), default: 0] += 1
+        }
+        return (messages.isEmpty ? 0 : sum / Double(messages.count), shares, messages.count)
+    }
+}
