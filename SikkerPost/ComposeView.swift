@@ -47,6 +47,8 @@ struct ComposeView: View {
                     richText.insertText(text)
                 }
 
+                SMIMEToggles()
+
                 if sending { ProgressView().controlSize(.small) }
                 Spacer()
                 if let status = store.draftStatus {

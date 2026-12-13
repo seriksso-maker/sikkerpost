@@ -131,6 +131,8 @@ struct MessageBody {
     var accountEmail: String = ""
     /// Kalenderinvitasjon (text/calendar) i e-posten, hvis den har en.
     var calendar: String? = nil
+    /// S/MIME: kryptert og/eller signert, og om signaturen stemmer.
+    var security: SecurityInfo? = nil
 }
 
 /// En mappe på e-postserveren.

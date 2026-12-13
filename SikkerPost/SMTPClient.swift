@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 import UniformTypeIdentifiers
 import AppKit
@@ -16,6 +17,9 @@ struct OutgoingMessage {
     var html: String? = nil
     /// Svar på en kalenderinvitasjon (iCalendar, METHOD:REPLY). Sendes som text/calendar ved siden av teksten.
     var calendar: String? = nil
+    /// S/MIME: signer med sertifikatet ditt / krypter til mottakerne.
+    var sign = false
+    var encrypt = false
 }
 
 /// En fil som skal sendes med e-posten. Holdes bare i minnet til e-posten er sendt.
@@ -62,8 +66,28 @@ struct OutgoingAttachment: Identifiable, Hashable {
 enum SMTPClient {
 
     static func send(_ message: OutgoingMessage, account: Account, password: String) async throws {
-        try await sendRaw(build(message, account: account), recipients: message.to + message.cc,
-                          account: account, password: password)
+        var raw = build(message, account: account)
+        if message.sign || message.encrypt {
+            let identity = SMIME.identity(for: account.email)
+            if message.sign && identity == nil {
+                throw MailError.invalidInput("Fant ikke S/MIME-sertifikatet ditt for \(account.email) i Nøkkelring, så e-posten kan ikke signeres.")
+            }
+            var certs: [SecCertificate] = []
+            if message.encrypt {
+                for r in message.to + message.cc {
+                    guard let c = CertificateBook.certificate(for: r) else {
+                        throw MailError.invalidInput("Mangler sertifikatet til \(r), så e-posten kan ikke krypteres.")
+                    }
+                    certs.append(c)
+                }
+                // Også til deg selv, så du kan lese den i Sendt.
+                var mine: SecCertificate?
+                if let identity { SecIdentityCopyCertificate(identity, &mine) }
+                if let mine = mine ?? CertificateBook.certificate(for: account.email) { certs.append(mine) }
+            }
+            raw = try SMIME.protect(raw, sign: message.sign ? identity : nil, encryptFor: certs)
+        }
+        try await sendRaw(raw, recipients: message.to + message.cc, account: account, password: password)
     }
 
     /// Sender en ferdig bygget e-post (f.eks. en planlagt e-post hentet fra «Utkast»).

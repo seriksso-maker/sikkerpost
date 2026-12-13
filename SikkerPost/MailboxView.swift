@@ -1116,6 +1116,10 @@ struct MessageDetailView: View {
             }
 
             header
+            if let sec = message.security {
+                VStack(alignment: .leading, spacing: 3) { SecurityBadge(info: sec) }
+                    .padding(.horizontal, 20).padding(.top, 8)
+            }
             if let ics = message.calendar, let invite = CalendarInvite.parse(ics) {
                 InviteCard(invite: invite, message: message)
                     .padding(.horizontal, 20).padding(.top, 10)

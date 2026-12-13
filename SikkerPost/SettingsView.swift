@@ -27,8 +27,10 @@ struct SettingsView: View {
                 .tabItem { Label("Maler", systemImage: "text.badge.plus") }
             AddressBookSettings()
                 .tabItem { Label("Adressebok", systemImage: "person.2") }
+            EncryptionSettings()
+                .tabItem { Label("Kryptering", systemImage: "lock") }
         }
-        .frame(width: 600)
+        .frame(width: 680)
     }
 
     private var general: some View {

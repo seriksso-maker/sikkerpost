@@ -112,7 +112,7 @@ final class AddressBook: ObservableObject {
     }
 
     /// «noreply@…» og lignende er ikke noe man skriver til.
-    static func isNoReply(_ email: String) -> Bool {
+    nonisolated static func isNoReply(_ email: String) -> Bool {
         let local = email.split(separator: "@").first.map(String.init) ?? email
         return ["noreply", "no-reply", "donotreply", "do-not-reply", "mailer-daemon", "bounce", "notifications", "notification"]
             .contains { local.contains($0) }

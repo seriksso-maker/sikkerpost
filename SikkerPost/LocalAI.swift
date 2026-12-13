@@ -76,6 +76,7 @@ enum LocalSummarizer {
     }
 }
 
+@MainActor
 enum LocalReplies {
     /// Tre korte svarforslag ut fra hva e-posten handler om.
     static func suggestions(for text: String, sender: String) -> [String] {

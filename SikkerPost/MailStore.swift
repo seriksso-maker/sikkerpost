@@ -108,6 +108,9 @@ final class MailStore: ObservableObject {
         var attachments: [OutgoingAttachment] = []
         /// Kontoen det sendes fra. nil = kontoen som vises.
         var fromEmail: String?
+        /// S/MIME: signer og/eller krypter.
+        var sign = false
+        var encrypt = false
 
         /// Teksten uten formatering. Settes den, blir teksten vanlig (uformatert).
         var body: String {
@@ -738,6 +741,8 @@ final class MailStore: ObservableObject {
                                   subject: d.subject, body: d.fullText, inReplyTo: d.inReplyTo,
                                   attachments: d.attachments)
         msg.html = d.fullHTML
+        msg.sign = d.sign
+        msg.encrypt = d.encrypt
         guard !(msg.to + msg.cc).isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
         for addr in msg.to + msg.cc where !SMTPClient.isSafeAddress(addr) {
             throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")
