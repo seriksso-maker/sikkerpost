@@ -70,7 +70,7 @@ enum LaterTimes {
         let date: Date
     }
 
-    private static func next(hour: Int, weekday: Int? = nil, after: Date = Date()) -> Date {
+    static func next(hour: Int, weekday: Int? = nil, after: Date = Date()) -> Date {
         var c = DateComponents()
         c.hour = hour
         c.minute = 0

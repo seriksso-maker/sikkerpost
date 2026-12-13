@@ -397,6 +397,7 @@ extension MailStore {
     /// Filteret flyttet e-post til søppelpost: vis det, med «Angre».
     func spamWasMoved(_ entries: [SpamLogEntry], in a: Account) {
         guard !entries.isEmpty else { return }
+        Insights.bump(.spam, by: entries.count)
         let filter = SpamFilter.shared
         filter.log.insert(contentsOf: entries, at: 0)
         if filter.log.count > 100 { filter.log.removeLast(filter.log.count - 100) }

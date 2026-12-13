@@ -164,6 +164,7 @@ extension MailStore {
             }
             total = outcome.total
         }
+        Insights.bump(.rules, by: total)
         if total > 0, isShowingInbox(of: a) || account?.email == a.email { await refresh() }
         return total
     }
@@ -171,6 +172,7 @@ extension MailStore {
     /// Ny e-post har gått gjennom reglene: si fra hva som skjedde.
     func rulesWereApplied(_ outcome: RuleOutcome, in a: Account) {
         guard outcome.total > 0 else { return }
+        Insights.bump(.rules, by: outcome.total)
         let text: String
         if outcome.counts.count == 1, let first = outcome.counts.first {
             let name = first.key, n = first.value

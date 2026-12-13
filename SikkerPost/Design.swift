@@ -19,6 +19,8 @@ enum AppDesign: String, CaseIterable, Identifiable {
     case natt
     /// Outlook-aktig: blått felt øverst, Outlook-blå farger, tette rader og ikonrad med tekst ved siden av.
     case outlook
+    /// Mørkt dashbord med oransje aksent (AI-oversikten).
+    case glod
 
     var id: String { rawValue }
 
@@ -32,6 +34,7 @@ enum AppDesign: String, CaseIterable, Identifiable {
         case .sand: return "Sand (varm)"
         case .natt: return "Natt kompakt"
         case .outlook: return "Outlook"
+        case .glod: return "Glød (mørk, oransje)"
         }
     }
 
@@ -40,7 +43,7 @@ enum AppDesign: String, CaseIterable, Identifiable {
     var iconStyle: IconStyle {
         switch self {
         case .ren, .skog, .sand, .klassisk: return .labelsBelow
-        case .tett, .outlook: return .labelsBeside
+        case .tett, .outlook, .glod: return .labelsBeside
         case .mork, .natt: return .iconsOnly
         }
     }
@@ -53,7 +56,7 @@ enum AppDesign: String, CaseIterable, Identifiable {
     var showsAvatars: Bool { self != .klassisk }
     /// Valgt rad helt farget med hvit tekst (ellers myk farge).
     var solidSelection: Bool { self == .klassisk }
-    var forcedDark: Bool { self == .mork || self == .natt }
+    var forcedDark: Bool { self == .mork || self == .natt || self == .glod }
 
     static let key = "design.v1"
     static let iconRowKey = "iconRow.v1"

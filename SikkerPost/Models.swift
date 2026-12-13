@@ -86,6 +86,8 @@ struct MessageSummary: Identifiable, Hashable {
     var date: Date?
     var seen: Bool
     var flagged: Bool = false
+    /// Du har svart på e-posten (IMAP-flagget \\Answered).
+    var answered: Bool = false
     var replyTo: String = ""
     var authResults: String = ""
     var to: String = ""
