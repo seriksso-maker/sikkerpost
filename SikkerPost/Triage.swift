@@ -194,6 +194,10 @@ extension MailStore {
 
     /// Antall samtaler (eller e-poster) i hver smart visning. Bare når innboksen vises.
     var smartViewCounts: [SmartView: Int] {
+        memoized("smartViewCounts") { computeSmartViewCounts() }
+    }
+
+    private func computeSmartViewCounts() -> [SmartView: Int] {
         guard aiFilter == nil, unified || selectedFolder.kind == .inbox else { return [:] }
         var out: [SmartView: Int] = [:]
         for m in messages where rowUID(for: m.uid) == m.uid {
@@ -417,6 +421,10 @@ extension MailStore {
 
     /// Snitt og fordeling for e-postene som er lastet inn.
     var confidenceSummary: (average: Double, shares: [ConfidenceLevel: Int], total: Int) {
+        memoized("confidenceSummary") { computeConfidenceSummary() }
+    }
+
+    private func computeConfidenceSummary() -> (average: Double, shares: [ConfidenceLevel: Int], total: Int) {
         var shares: [ConfidenceLevel: Int] = [:]
         var sum = 0.0
         for m in messages {

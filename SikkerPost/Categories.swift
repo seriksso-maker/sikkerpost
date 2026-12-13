@@ -182,9 +182,20 @@ extension MailStore {
 
     /// Antall uleste per kategori (blant e-postene som er lastet inn).
     var unreadPerCategory: [MailCategory: Int] {
-        var out: [MailCategory: Int] = [:]
-        for m in messages where !m.seen { out[category(of: m), default: 0] += 1 }
-        return out
+        memoized("unreadPerCategory") {
+            var out: [MailCategory: Int] = [:]
+            for m in messages where !m.seen { out[category(of: m), default: 0] += 1 }
+            return out
+        }
+    }
+
+    /// Antall e-poster per kategori (blant e-postene som er lastet inn), til oversikten.
+    var countPerCategory: [MailCategory: Int] {
+        memoized("countPerCategory") {
+            var out: [MailCategory: Int] = [:]
+            for m in messages { out[category(of: m), default: 0] += 1 }
+            return out
+        }
     }
 }
 

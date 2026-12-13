@@ -106,8 +106,7 @@ struct OverviewPanel: View {
     }
 
     private var categoriesCard: some View {
-        var counts: [MailCategory: Int] = [:]
-        for m in store.messages { counts[store.category(of: m), default: 0] += 1 }
+        let counts = store.countPerCategory
         let total = max(counts.values.reduce(0, +), 1)
         let top = counts.sorted { $0.value > $1.value }.prefix(5)
         return Card(title: "Kategorier") {
