@@ -117,8 +117,8 @@ struct AIDraftPanel: View {
     }
 
     private var firstLine: String {
-        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty && !$0.hasSuffix("!") && !$0.hasSuffix(",") }.map(String.init) ?? ""
+        let lines: [String] = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return lines.first { !$0.isEmpty && !$0.hasSuffix("!") && !$0.hasSuffix(",") } ?? ""
     }
 
     @ViewBuilder private var editor: some View {
