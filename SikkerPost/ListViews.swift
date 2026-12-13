@@ -10,9 +10,9 @@ struct MessageContextMenu: View {
     var body: some View {
         let many = uids.count > 1
         if many { Text("\(uids.count) e-poster valgt") }
-        Button(store.anyUnread(uids) ? "Merk som lest" : "Merk som ulest") {
-            Task { await store.toggleSeen(uids: uids) }
-        }
+        // Begge valgene vises alltid, så «Merk som lest» er lett å finne også når e-posten er lest.
+        Button("Merk som lest") { Task { await store.setSeen(true, uids: uids) } }
+        Button("Merk som ulest") { Task { await store.setSeen(false, uids: uids) } }
         Button(store.anyUnflagged(uids) ? "Merk med stjerne" : "Fjern stjerne") {
             Task { await store.toggleFlagged(uids: uids) }
         }

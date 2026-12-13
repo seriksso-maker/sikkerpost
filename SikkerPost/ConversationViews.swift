@@ -52,6 +52,12 @@ struct ConversationHeader: View {
                                                 mine: isMine(item))
                                 .id(item.id)
                                 .onTapGesture { Task { await store.focusConversation(item) } }
+                                .contextMenu {
+                                    if let uid = item.listUID {
+                                        Button("Merk som lest") { Task { await store.setSeen(true, uids: [uid]) } }
+                                        Button("Merk som ulest") { Task { await store.setSeen(false, uids: [uid]) } }
+                                    }
+                                }
                             if item.id != store.conversation.last?.id { Divider() }
                         }
                     }
