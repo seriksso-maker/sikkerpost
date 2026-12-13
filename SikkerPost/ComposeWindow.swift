@@ -13,7 +13,7 @@ enum ComposeWindow {
             w.makeKeyAndOrderFront(nil)
             return
         }
-        let saved = NSRect(string: UserDefaults.standard.string(forKey: "composeFrame.v1") ?? "")
+        let saved = NSRectFromString(UserDefaults.standard.string(forKey: "composeFrame.v1") ?? "")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 660),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
