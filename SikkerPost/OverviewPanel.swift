@@ -9,6 +9,9 @@ struct OverviewPanel: View {
     @ObservedObject private var followUps = FollowUpStore.shared
     @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
     static let confidenceKey = "overview.confidence.v1"
+    @AppStorage(OverviewPanel.spamGaugeKey) private var showSpamGauge = true
+    static let spamGaugeKey = "overview.spamGauge.v1"
+    @ObservedObject private var spamFilter = SpamFilter.shared
 
     var body: some View {
         let inbox = store.unified || store.selectedFolder.kind == .inbox
@@ -26,7 +29,7 @@ struct OverviewPanel: View {
                 if inbox { inboxCard } else { folderNote }
                 weekCard
                 if inbox { categoriesCard }
-                if inbox && showConfidence { confidenceCard }
+                if inbox && showConfidence { confidenceCard } else if showSpamGauge { spamCard }
                 remindersCard
                 automationCard
             }
@@ -184,7 +187,24 @@ struct OverviewPanel: View {
         let sum = store.confidenceSummary
         let pct = Int((sum.average * 100).rounded())
         let level = ConfidenceLevel.from(sum.average)
-        return Card(title: "AI-tillit") {
+        return Card(title: showSpamGauge ? "AI-tillit og spamdeteksjon" : "AI-tillit") {
+            HStack(alignment: .top, spacing: 10) {
+            if showSpamGauge {
+                VStack(spacing: 2) {
+                    ZStack {
+                        Circle().stroke(Theme.line, lineWidth: 6)
+                        Circle().trim(from: 0, to: CGFloat(sum.average))
+                            .stroke(level.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(sum.total == 0 ? "–" : "\(pct) %").font(.system(size: 13, weight: .semibold))
+                    }
+                    .frame(width: 50, height: 50)
+                    Text("AI-tillit").font(.system(size: 13, weight: .semibold))
+                    Text(sum.total == 0 ? "Ingen e-post" : "\(level.title) sikkerhet")
+                        .font(.system(size: 10)).foregroundColor(Theme.neutralText)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
             HStack(spacing: 14) {
                 ZStack {
                     Circle().stroke(Theme.line, lineWidth: 7)
@@ -199,6 +219,12 @@ struct OverviewPanel: View {
                         .font(.system(size: 10.5)).foregroundColor(Theme.neutralText)
                 }
             }
+            }
+            if showSpamGauge {
+                Rectangle().fill(Theme.line).frame(width: 1, height: 64)
+                spamGauge
+            }
+            }
             ForEach(ConfidenceLevel.allCases, id: \.self) { l in
                 let n = sum.shares[l] ?? 0
                 HStack(spacing: 6) {
@@ -212,8 +238,62 @@ struct OverviewPanel: View {
             Text("Hvor sikker sorteringen i kategorier og prioritet er, ut fra hvor sterke signalene er. Velger du kategori eller prioritet selv, blir den høy.")
                 .font(.system(size: 10)).foregroundColor(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            if showSpamGauge {
+                Text(spamStatusLine)
+                    .font(.system(size: 10)).foregroundColor(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .help("Lav = e-posten havnet i «Annet» uten klare tegn. Høyreklikk og velg kategori eller prioritet for å rette.")
+    }
+
+    // MARK: Spamdeteksjon
+
+    /// Andelen ny e-post de siste 7 dagene som spamfilteret stoppet.
+    private var spamStats: (stopped: Int, share: Double) {
+        let stopped = Insights.total(.spam)
+        let since = Date().addingTimeInterval(-7 * 86_400)
+        let received = store.messages.filter { ($0.date ?? .distantPast) >= since }.count
+        let total = stopped + received
+        return (stopped, total == 0 ? 0 : Double(stopped) / Double(total))
+    }
+
+    private var spamGauge: some View {
+        let st = spamStats
+        return VStack(spacing: 2) {
+            SpamSpeedometer(value: min(st.share / 0.5, 1))
+                .frame(width: 78, height: 44)
+            Text("\(Int((st.share * 100).rounded())) % spam")
+                .font(.system(size: 13, weight: .semibold))
+            Text("\(st.stopped) stoppet, 7 d")
+                .font(.system(size: 10)).foregroundColor(Theme.neutralText)
+        }
+        .frame(maxWidth: .infinity)
+        .help(spamHelp)
+    }
+
+    private var spamStatusLine: String {
+        let f = spamFilter
+        var parts = ["Spamfilter: \(f.strength.label)"]
+        parts.append(f.isTrained ? "trent på \(f.spamCount) spam og \(f.hamCount) vanlige"
+                                 : "lærer fortsatt (\(min(f.spamCount, SpamFilter.minimumPerKind)) av \(SpamFilter.minimumPerKind) spam)")
+        if !f.autoMove { parts.append("flytter ikke selv") }
+        return parts.joined(separator: ", ") + "."
+    }
+
+    private var spamHelp: String {
+        "Måleren viser hvor stor del av ny e-post de siste 7 dagene som spamfilteret stoppet (helt til høyre = 50 % eller mer). Filteret ligger på Mac-en og lærer når du flytter e-post til eller fra søppelpost."
+    }
+
+    private var spamCard: some View {
+        Card(title: "Spamdeteksjon") {
+            HStack(spacing: 12) {
+                spamGauge
+            }
+            Text(spamStatusLine)
+                .font(.system(size: 10)).foregroundColor(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var automationCard: some View {
@@ -289,5 +369,39 @@ private struct SmallStat: View {
             Text(label).font(.system(size: 10)).foregroundColor(Theme.neutralText).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Halvsirkel-måler (speedometer) med grønn, gul og rød sone og en viser.
+struct SpamSpeedometer: View {
+    /// 0–1, fra venstre til høyre.
+    let value: Double
+
+    var body: some View {
+        GeometryReader { g in
+            let w = min(g.size.width, g.size.height * 2)
+            let r = w / 2 - 5
+            let center = CGPoint(x: g.size.width / 2, y: g.size.height - 2)
+            ZStack {
+                arc(0.5, 0.75, Theme.good, r: r, center: center)
+                arc(0.75, 0.875, Priority.medium.color, r: r, center: center)
+                arc(0.875, 1.0, Priority.high.color, r: r, center: center)
+                Path { p in
+                    let angle = Angle.degrees(180 + 180 * max(0, min(1, value))).radians
+                    p.move(to: center)
+                    p.addLine(to: CGPoint(x: center.x + cos(angle) * (r - 4), y: center.y + sin(angle) * (r - 4)))
+                }
+                .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                Circle().fill(Color.primary).frame(width: 7, height: 7).position(center)
+            }
+        }
+        .accessibilityLabel("Spammåler \(Int(value * 50)) prosent")
+    }
+
+    private func arc(_ from: Double, _ to: Double, _ color: Color, r: CGFloat, center: CGPoint) -> some View {
+        Path { p in
+            p.addArc(center: center, radius: r, startAngle: .degrees(360 * from), endAngle: .degrees(360 * to), clockwise: false)
+        }
+        .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .butt))
     }
 }

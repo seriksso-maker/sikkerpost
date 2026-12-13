@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(AIDraftSettings.key) private var aiDraft = true
     @AppStorage(AIDraftSettings.actionsKey) private var aiActions = true
     @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
+    @AppStorage(OverviewPanel.spamGaugeKey) private var showSpamGauge = true
 
     var body: some View {
         TabView {
@@ -89,6 +90,7 @@ struct SettingsView: View {
                 Toggle("Vis AI-utkast til svar under e-post", isOn: $aiDraft)
                 Toggle("Vis foreslåtte handlinger (kalender, påminnelse, utsett)", isOn: $aiActions)
                 Toggle("Vis AI-tillit i oversikten", isOn: $showConfidence)
+                Toggle("Vis spammåler (speedometer) i oversikten", isOn: $showSpamGauge)
             } header: {
                 Text("AI-hjelp").font(.headline)
             } footer: {
