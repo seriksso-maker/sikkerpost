@@ -851,3 +851,44 @@ extension MailStore {
         if account?.email == email { account?.displayName = name }
     }
 }
+
+extension MailStore {
+    /// Tester innlogging til innkommende (IMAP) og utgående (SMTP) server. Lagrer ingenting.
+    func testAccount(_ a: Account, password: String) async throws {
+        let client = try await IMAPClient.connectDedicated(account: a, password: password)
+        await client.reallyLogout()
+        do {
+            try await SMTPClient.testLogin(account: a, password: password)
+        } catch {
+            throw MailError.server("Innkommende e-post virker, men sending feilet: \(error.localizedDescription)")
+        }
+    }
+
+    /// Lagrer endringer i en konto (adresse, brukernavn, servere, passord). Testes først.
+    /// `password` nil = behold det lagrede passordet.
+    func updateAccount(old: Account, new: Account, password: String?) async throws {
+        let pw = try password ?? Keychain.password(for: old.email)
+        try await testAccount(new, password: pw)
+        if new.email != old.email {
+            try Keychain.savePassword(pw, for: new.email)
+            Keychain.deletePassword(for: old.email)
+        } else if password != nil {
+            try Keychain.savePassword(pw, for: new.email)
+        }
+        forgetConnections(email: old.email)
+        guard let i = accounts.firstIndex(where: { $0.email == old.email }) else { return }
+        var updated = new
+        updated.signature = accounts[i].signature
+        accounts[i] = updated
+        Account.saveAll(accounts)
+        // Start overvåkingen av ny e-post på nytt med de nye innstillingene.
+        watcher.sync(accounts: accounts.filter { $0.email != old.email && $0.email != new.email })
+        watcher.sync(accounts: accounts)
+        if account?.email == old.email {
+            account = updated
+            UserDefaults.standard.set(updated.email, forKey: Account.activeKey)
+            loadedFolders = false
+            await refresh()
+        }
+    }
+}

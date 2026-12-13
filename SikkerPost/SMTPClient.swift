@@ -65,7 +65,9 @@ struct OutgoingAttachment: Identifiable, Hashable {
 /// port 465 bruker TLS fra start, port 587 krever STARTTLS ellers avbrytes sendingen.
 enum SMTPClient {
 
-    static func send(_ message: OutgoingMessage, account: Account, password: String) async throws {
+    /// Sender e-posten og gir tilbake den ferdige e-posten (til kopien i Sendt).
+    @discardableResult
+    static func send(_ message: OutgoingMessage, account: Account, password: String) async throws -> String {
         var raw = build(message, account: account)
         if message.sign || message.encrypt {
             let identity = SMIME.identity(for: account.email)
@@ -88,10 +90,17 @@ enum SMTPClient {
             raw = try SMIME.protect(raw, sign: message.sign ? identity : nil, encryptFor: certs)
         }
         try await sendRaw(raw, recipients: message.to + message.cc, account: account, password: password)
+        return raw
+    }
+
+    /// Sjekker bare at innloggingen for sending virker (sender ingenting).
+    static func testLogin(account: Account, password: String) async throws {
+        try await sendRaw("", recipients: [account.email], account: account, password: password, loginOnly: true)
     }
 
     /// Sender en ferdig bygget e-post (f.eks. en planlagt e-post hentet fra «Utkast»).
-    static func sendRaw(_ data: String, recipients: [String], account: Account, password: String) async throws {
+    static func sendRaw(_ data: String, recipients: [String], account: Account, password: String,
+                        loginOnly: Bool = false) async throws {
         guard !recipients.isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
         for addr in recipients + [account.email] where !isSafeAddress(addr) {
             throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")
@@ -138,6 +147,10 @@ enum SMTPClient {
             throw MailError.server("Serveren støtter ingen innloggingsmetode appen kjenner.")
         }
 
+        if loginOnly {
+            _ = try? await command(conn, "QUIT", expect: 221)
+            return
+        }
         _ = try await command(conn, "MAIL FROM:<\(account.email)>", expect: 250)
         for r in recipients {
             _ = try await command(conn, "RCPT TO:<\(r)>", expect: 250, alsoOK: [251])
