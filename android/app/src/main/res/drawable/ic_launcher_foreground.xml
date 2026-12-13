@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Konvolutt -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M35,38h38a5,5 0 0 1 5,5v22a5,5 0 0 1 -5,5h-38a5,5 0 0 1 -5,-5v-22a5,5 0 0 1 5,-5z" />
+    <path android:strokeColor="#FF9DBBE6" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M33.5,41.5 L54,56 L74.5,41.5" />
+    <!-- Skjold med hake -->
+    <path android:fillColor="#FF18B888" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:pathData="M72,54 L81,57.5 V65 C81,70.5 77,74.5 72,76.5 C67,74.5 63,70.5 63,65 V57.5 Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M67.8,65.2 L71,68.4 L76.4,62" />
+</vector>
