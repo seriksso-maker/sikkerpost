@@ -43,6 +43,10 @@ struct ComposeView: View {
                 .buttonStyle(.plain)
                 .help("Legg ved filer (eller dra filer inn i vinduet)")
 
+                TemplateMenu(recipient: store.draft.to, currentText: store.draft.body) { text in
+                    richText.insertText(text)
+                }
+
                 if sending { ProgressView().controlSize(.small) }
                 Spacer()
                 if let status = store.draftStatus {
@@ -80,10 +84,10 @@ struct ComposeView: View {
                 }
             }
             FieldRow(label: "Til") {
-                TextField("", text: $store.draft.to, prompt: Text("navn@eksempel.no, …"))
+                RecipientField(text: $store.draft.to, placeholder: "Skriv navn eller adresse …")
             }
             FieldRow(label: "Kopi") {
-                TextField("", text: $store.draft.cc)
+                RecipientField(text: $store.draft.cc)
             }
             FieldRow(label: "Emne") {
                 TextField("", text: $store.draft.subject, prompt: Text("Legg til et emne"))
@@ -207,7 +211,7 @@ private struct FieldRow<Field: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 Text(label)
                     .font(.system(size: 12.5))
                     .foregroundColor(Theme.neutralText)

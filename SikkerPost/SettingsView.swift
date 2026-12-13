@@ -20,8 +20,12 @@ struct SettingsView: View {
                 .tabItem { Label("Varsler og sending", systemImage: "bell") }
             SpamSettings()
                 .tabItem { Label("Spam", systemImage: "xmark.bin") }
+            TemplateSettings()
+                .tabItem { Label("Maler", systemImage: "text.badge.plus") }
+            AddressBookSettings()
+                .tabItem { Label("Adressebok", systemImage: "person.2") }
         }
-        .frame(width: 500)
+        .frame(width: 560)
     }
 
     private var general: some View {

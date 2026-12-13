@@ -163,6 +163,7 @@ extension MailStore {
     func queueSend(_ d: OutgoingDraft) async throws {
         guard let a = sendingAccount(for: d) else { throw MailError.invalidInput("Ingen konto.") }
         let msg = try outgoing(from: d)
+        AddressBook.shared.learnSent(header: d.to + ", " + d.cc)
         let delay = undoSeconds
         if delay <= 0 {
             try await SMTPClient.send(msg, account: a, password: try Keychain.password(for: a.email))
@@ -216,6 +217,7 @@ extension MailStore {
     func scheduleSend(_ d: OutgoingDraft, at date: Date) async throws {
         guard let a = sendingAccount(for: d) else { throw MailError.invalidInput("Ingen konto.") }
         var msg = try outgoing(from: d)
+        AddressBook.shared.learnSent(header: d.to + ", " + d.cc)
         msg.messageID = SMTPClient.newMessageID(for: a)
         let client = try await IMAPClient.connect(account: a, password: try Keychain.password(for: a.email))
         guard let folder = await draftsFolder(for: a, client: client) else {

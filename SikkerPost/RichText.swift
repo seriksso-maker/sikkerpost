@@ -441,6 +441,19 @@ final class RichTextController: ObservableObject {
     }
 
     /// Endrer formateringen slik at Angre (⌘Z) virker.
+    /// Setter inn tekst der markøren står (f.eks. en mal). Kan angres med ⌘Z.
+    func insertText(_ s: String) {
+        guard let tv else { return }
+        let r = tv.selectedRange()
+        var attrs = tv.typingAttributes
+        if attrs[.font] == nil { attrs = RichText.baseAttributes }
+        guard tv.shouldChangeText(in: r, replacementString: s) else { return }
+        tv.textStorage?.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: attrs))
+        tv.didChangeText()
+        tv.setSelectedRange(NSRange(location: r.location + (s as NSString).length, length: 0))
+        focus()
+    }
+
     private func edit(_ change: (NSTextStorage) -> Void) {
         guard let tv, let ts = tv.textStorage else { return }
         let r = tv.selectedRange()

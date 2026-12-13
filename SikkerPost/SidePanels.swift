@@ -103,6 +103,10 @@ struct QuickReplyBox: View {
                     }
                     .buttonStyle(.plain)
                     .help("Legg ved filer")
+                    TemplateMenu(recipient: message.replyTo.isEmpty ? message.from : message.replyTo,
+                                 currentText: text) { t in
+                        text = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t : text + "\n" + t
+                    }
                     if sending { ProgressView().controlSize(.small) }
                     Spacer()
                     CheckLine(text: "Sendes kryptert", color: Theme.good)
@@ -118,6 +122,12 @@ struct QuickReplyBox: View {
                     .help("Forkast svaret")
                 }
             } else {
+                if !sent {
+                    QuickReplyChips(recipient: message.replyTo.isEmpty ? message.from : message.replyTo) { t in
+                        text = t
+                        open = true
+                    }
+                }
                 Button { open = true; sent = false } label: {
                     HStack(spacing: 8) {
                         Image(systemName: sent ? "checkmark.circle.fill" : "arrowshape.turn.up.left")

@@ -57,6 +57,8 @@ final class MailStore: ObservableObject {
     @Published var selection: Set<UInt32> = []
     /// Treff fra AI-assistentens søk. Lista viser bare disse til filteret fjernes.
     @Published var aiFilter: AIFilter?
+    /// Det siste søket med filtre (fylles inn igjen neste gang filtervinduet åpnes).
+    @Published var lastSearch: SearchCriteria?
     @Published var currentMessage: MessageBody?
     @Published var isLoading = false
     @Published var isLoadingMessage = false
@@ -320,9 +322,13 @@ final class MailStore: ObservableObject {
             if !selection.isSubset(of: present) { selection = selection.intersection(present) }
             // Valgfritt: feiler dette, virker appen som før, bare uten «Kjent avsender».
             if !loadedKnownSenders, let sent = folder(.sent),
-               let known = try? await client.sentRecipients(sentFolder: sent.path, limit: 300) {
-                knownSenders = known
+               let blocks = try? await client.sentHeaders(sentFolder: sent.path, limit: 500) {
+                knownSenders = Set(blocks.flatMap { Safety.emailAddresses(in: $0.header) })
+                AddressBook.shared.importSentFolder(blocks)
                 loadedKnownSenders = true
+            }
+            if folder(.inbox)?.path == folderPath || folderPath.uppercased() == "INBOX" {
+                for m in list where !m.isBulk && !m.serverSaysSpam { AddressBook.shared.learnReceived(from: m.from, date: m.date, id: m.messageID) }
             }
             await client.logout()
         } catch {

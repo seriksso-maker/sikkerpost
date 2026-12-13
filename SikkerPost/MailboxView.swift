@@ -676,6 +676,7 @@ struct MessageListPane: View {
                 }
                 .layoutPriority(1)
                 ListSearchField()
+                SearchFilterButton()
                 Button { store.threadsEnabled.toggle() } label: {
                     Image(systemName: store.threadsEnabled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                         .font(.system(size: 13))

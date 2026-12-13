@@ -325,17 +325,46 @@ actor IMAPClient {
     /// Adressene du har sendt e-post til (fra de siste `limit` sendte meldingene).
     /// Brukes til å kjenne igjen avsendere. Holdes bare i minnet.
     func sentRecipients(sentFolder: String, limit: Int) async throws -> Set<String> {
+        var result = Set<String>()
+        for block in try await sentHeaders(sentFolder: sentFolder, limit: limit) {
+            result.formUnion(Safety.emailAddresses(in: block.header))
+        }
+        return result
+    }
+
+    /// Til- og Kopi-feltene (med navn) og datoen for de siste e-postene i Sendt. Brukes av adresseboka.
+    func sentHeaders(sentFolder: String, limit: Int) async throws -> [(header: String, date: Date?)] {
         let exists = try await select(sentFolder, readOnly: true)
         guard exists > 0 else { return [] }
         let start = max(1, exists - limit + 1)
-        let responses = try await command("FETCH \(start):\(exists) (BODY.PEEK[HEADER.FIELDS (TO CC)])")
-        var result = Set<String>()
+        let responses = try await command("FETCH \(start):\(exists) (BODY.PEEK[HEADER.FIELDS (TO CC DATE)])")
+        var result: [(String, Date?)] = []
         for r in responses {
             for literal in r.literals {
-                result.formUnion(Safety.emailAddresses(in: MIME.latin1(literal)))
+                let h = MIME.parseHeaders(literal)
+                let to = [MIME.header("to", in: h), MIME.header("cc", in: h)].compactMap { $0 }
+                    .map(MIME.decodeEncodedWords).joined(separator: ", ")
+                result.append((to, MIME.parseDate(MIME.header("date", in: h) ?? "")))
             }
         }
         return result
+    }
+
+    /// Av disse e-postene: de som har vedlegg (ser på BODYSTRUCTURE, uten å laste ned innholdet).
+    func withAttachments(_ uids: [UInt32], in mailbox: String) async throws -> [UInt32] {
+        guard !uids.isEmpty else { return [] }
+        _ = try await select(mailbox, readOnly: true)
+        var out: [UInt32] = []
+        for chunk in Self.chunks(uids) {
+            for r in try await command("UID FETCH \(chunk) (UID BODYSTRUCTURE)") where r.text.contains(" FETCH (") {
+                guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
+                let s = (r.text + r.literals.map { MIME.latin1($0) }.joined()).uppercased()
+                if s.contains("\"ATTACHMENT\"") || s.contains("(\"FILENAME\"") || s.contains("\"APPLICATION\" \"PDF\"") {
+                    out.append(uid)
+                }
+            }
+        }
+        return out
     }
 
     /// Flytter en melding fra én mappe til en annen.
