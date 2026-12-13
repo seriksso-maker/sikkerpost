@@ -48,7 +48,9 @@ struct MailboxView: View {
         .task { if store.messages.isEmpty { await store.refresh() } }
         .onAppear { keyMonitor.start(store: store) }
         .onDisappear { keyMonitor.stop() }
-        .sheet(isPresented: $store.showCompose) { ComposeView() }
+        .onChange(of: store.showCompose) { on in
+            if on { ComposeWindow.open(store: store) } else { ComposeWindow.close() }
+        }
         .sheet(isPresented: $store.showAssistant) { AssistantView() }
         .sheet(isPresented: $store.showScheduledList) { ScheduledListView() }
         .sheet(item: $store.ruleDraft) { rule in

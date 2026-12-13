@@ -264,7 +264,10 @@ struct SMIMEToggles: View {
     var body: some View {
         let missing = store.missingCertificates(for: store.draft)
         let hasRecipients = !MIME.addressList(store.draft.to + "," + store.draft.cc).isEmpty
+        // Vises bare når det er noe å velge (sertifikat funnet, eller alle mottakerne har sertifikat).
+        let canEncrypt = hasRecipients && missing.isEmpty
         HStack(spacing: 8) {
+            if hasIdentity || canEncrypt {
             Toggle(isOn: $store.draft.sign) {
                 Label("Signer", systemImage: "signature")
             }
@@ -279,7 +282,10 @@ struct SMIMEToggles: View {
             .disabled(!hasRecipients || !missing.isEmpty)
             .help(missing.isEmpty ? "Krypter e-posten med S/MIME, så bare mottakerne kan lese den."
                                   : "Mangler sertifikat for: \(missing.joined(separator: ", ")). De må sende deg en signert e-post først.")
+            }
         }
+        .fixedSize()
+        .labelStyle(.titleAndIcon)
         .controlSize(.small)
         .font(.system(size: 12))
         .onAppear(perform: refresh)
