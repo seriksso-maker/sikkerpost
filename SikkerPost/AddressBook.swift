@@ -276,7 +276,7 @@ struct RecipientField: View {
 
     /// Det du skriver nå (etter siste komma).
     private var token: String {
-        let parts = text.split(whereSeparator: { $0 == "," || $0 == ";" }, omittingEmptySubsequences: false)
+        let parts = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "," || $0 == ";" })
         return parts.last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
     }
 
@@ -349,7 +349,7 @@ struct RecipientField: View {
             dismissed = true
             return
         }
-        var parts = text.split(whereSeparator: { $0 == "," || $0 == ";" }, omittingEmptySubsequences: false)
+        var parts = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "," || $0 == ";" })
             .map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.isEmpty { parts = [""] }
         parts[parts.count - 1] = c.formatted
