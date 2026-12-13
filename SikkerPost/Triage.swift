@@ -102,7 +102,8 @@ enum Triage {
         case .travel:
             return .medium
         case .other:
-            return urgent && !m.isBulk && !AddressBook.isNoReply(MIME.address(from: m.from).lowercased()) ? .medium : .low
+            let personalish = !m.isBulk && !AddressBook.isNoReply(MIME.address(from: m.from).lowercased())
+            return personalish && (urgent || asksForReply(m)) ? .medium : .low
         default:
             return .low
         }

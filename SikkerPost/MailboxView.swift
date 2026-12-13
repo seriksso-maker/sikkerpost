@@ -851,7 +851,7 @@ struct MessageRow: View {
     var accountTag: String? = nil
     /// Når en utsatt e-post kommer tilbake (vises i «Utsatt»).
     var snoozedUntil: Date? = nil
-    /// Prioritet (merket «P1 Høy»/«P2 Middels» vises; lav prioritet vises ikke, så lista blir rolig).
+    /// Prioritet (merket «P1 Høy», «P2 Middels» eller «P3 Lav»).
     var priority: Priority? = nil
     /// Påminnelse satt på e-posten.
     var reminder: Date? = nil
@@ -920,7 +920,7 @@ struct MessageRow: View {
                             .foregroundColor(solid ? .white : Theme.accent)
                             .help("Påminnelse \(LaterTimes.describe(reminder))")
                     }
-                    if let priority, priority != .low {
+                    if let priority {
                         PriorityBadge(priority: priority, compact: compact)
                     }
                     if message.flagged && !message.seen {

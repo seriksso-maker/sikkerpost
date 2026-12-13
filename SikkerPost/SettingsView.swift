@@ -84,7 +84,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Vis prioritet (P1 Høy, P2 Middels) i lista", isOn: $priorityBadges)
+                Toggle("Vis prioritet (P1 Høy, P2 Middels, P3 Lav) i lista", isOn: $priorityBadges)
                 Toggle("Vis AI-utkast til svar under e-post", isOn: $aiDraft)
                 Toggle("Vis foreslåtte handlinger (kalender, påminnelse, utsett)", isOn: $aiActions)
             } header: {
