@@ -52,7 +52,7 @@ enum SmartView: String, CaseIterable, Identifiable {
         switch self {
         case .important: return "Viktig"
         case .waiting: return "Venter på meg"
-        case .followUp: return "Oppfølging"
+        case .followUp: return "Oppfølginger"
         }
     }
 
@@ -68,7 +68,7 @@ enum SmartView: String, CaseIterable, Identifiable {
         switch self {
         case .important: return "E-post med høy eller middels prioritet (P1 og P2)"
         case .waiting: return "E-post fra folk som venter på svar fra deg"
-        case .followUp: return "E-post med stjerne eller påminnelse"
+        case .followUp: return "E-post med stjerne eller påminnelse. Lag en påminnelse ved å høyreklikke en e-post eller under «Foreslåtte handlinger»."
         }
     }
 }

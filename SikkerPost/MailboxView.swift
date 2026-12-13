@@ -429,7 +429,7 @@ struct FolderPane: View {
         ForEach(SmartView.allCases) { sv in
             FolderRow(icon: sv.icon, title: sv.title,
                       selected: store.smartViewActive && store.smartView == sv,
-                      count: counts[sv] ?? 0) {
+                      count: counts[sv] ?? (sv == .followUp ? FollowUpStore.shared.items.count : 0)) {
                 Task { await store.showSmartView(sv) }
             }
             .help(sv.help)
