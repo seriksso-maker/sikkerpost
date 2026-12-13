@@ -72,6 +72,9 @@ struct Provider: Identifiable, Hashable {
         Provider(id: "fastmail", name: "Fastmail", imapHost: "imap.fastmail.com", imapPort: 993,
                  smtpHost: "smtp.fastmail.com", smtpPort: 465,
                  note: "Lag et app-passord under Settings → Privacy & Security."),
+        Provider(id: "domeneshop", name: "Domeneshop", imapHost: "imap.domeneshop.no", imapPort: 993,
+                 smtpHost: "smtp.domeneshop.no", smtpPort: 587,
+                 note: "Brukernavnet er det Domeneshop kaller «brukernavn» for e-postkontoen (ofte noe som «navn1x»), og passordet for e-postkontoen."),
         Provider(id: "custom", name: "Annen (IMAP)", imapHost: "", imapPort: 993,
                  smtpHost: "", smtpPort: 465,
                  note: "Fyll inn serverne fra e-postleverandøren din. Kun krypterte porter er tillatt.")

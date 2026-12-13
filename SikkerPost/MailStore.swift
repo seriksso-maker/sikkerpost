@@ -207,6 +207,12 @@ final class MailStore: ObservableObject {
     func addAccount(_ account: Account, password: String) async throws {
         let client = try await IMAPClient.connect(account: account, password: password)
         await client.logout()
+        // Sjekk også utgående server, så du ikke oppdager feil først når du sender.
+        do {
+            try await SMTPClient.testLogin(account: account, password: password)
+        } catch {
+            throw MailError.server("Innkommende e-post virker, men utgående server (SMTP) svarte ikke riktig: \(error.localizedDescription). Sjekk SMTP-server og port.")
+        }
         try Keychain.savePassword(password, for: account.email)
         if let i = accounts.firstIndex(where: { $0.email.lowercased() == account.email.lowercased() }) {
             accounts[i] = account
