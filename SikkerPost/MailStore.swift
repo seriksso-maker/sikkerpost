@@ -93,11 +93,31 @@ final class MailStore: ObservableObject {
         var to = ""
         var cc = ""
         var subject = ""
-        var body = ""
+        /// Teksten du skriver, med formatering (fet, kursiv, lister, lenker …).
+        var rich = NSAttributedString()
+        /// Sitat eller videresendt e-post som legges under teksten din (HTML og ren tekst).
+        var quoteHTML: String?
+        var quoteText: String?
         var inReplyTo: String?
         var attachments: [OutgoingAttachment] = []
         /// Kontoen det sendes fra. nil = kontoen som vises.
         var fromEmail: String?
+
+        /// Teksten uten formatering. Settes den, blir teksten vanlig (uformatert).
+        var body: String {
+            get { rich.string }
+            set { rich = RichText.plain(newValue) }
+        }
+
+        /// Ren tekst-utgaven av hele e-posten (tekst + sitat).
+        var fullText: String {
+            let main = RichText.plainText(of: rich)
+            guard let q = quoteText, !q.isEmpty else { return main }
+            return main + "\n\n" + q
+        }
+
+        /// HTML-utgaven av hele e-posten.
+        var fullHTML: String { RichText.document(body: rich, quoteHTML: quoteHTML) }
     }
 
     /// Den ene utgaven av appens tilstand (brukes av varsler og når appen avsluttes).
@@ -635,7 +655,11 @@ final class MailStore: ObservableObject {
         d.subject = Self.prefixed(m.subject, with: "Re:", alternatives: ["re:", "sv:"])
         d.inReplyTo = m.messageID
         d.fromEmail = m.accountEmail.isEmpty ? nil : m.accountEmail
-        d.body = signatureBlock(for: d.fromEmail) + "\n\n\(MIME.displayName(from: m.from)) skrev:\n\(Self.quote(m))"
+        d.body = signatureBlock(for: d.fromEmail)
+        var who = MIME.displayName(from: m.from)
+        if let date = m.date { who = "\(date.formatted(date: .abbreviated, time: .shortened)) skrev \(who)" } else { who += " skrev" }
+        d.quoteText = "\(who):\n\(Self.quote(m))"
+        d.quoteHTML = RichText.replyQuote(attribution: "\(who):", html: m.html, plain: m.plainText)
         return d
     }
 
@@ -643,15 +667,19 @@ final class MailStore: ObservableObject {
         guard let m = message ?? currentMessage else { return }
         var d = OutgoingDraft()
         d.subject = Self.prefixed(m.subject, with: "VS:", alternatives: ["vs:", "fw:", "fwd:"])
-        var header = "\n\n---------- Videresendt e-post ----------\nFra: \(m.from)\n"
-        if let date = m.date { header += "Dato: \(date.formatted(date: .long, time: .shortened))\n" }
-        header += "Emne: \(m.subject)\nTil: \(m.to)\n"
-        if !m.cc.isEmpty { header += "Kopi: \(m.cc)\n" }
+        var fields: [(String, String)] = [("Fra", m.from)]
+        if let date = m.date { fields.append(("Dato", date.formatted(date: .long, time: .shortened))) }
+        fields.append(("Emne", m.subject))
+        fields.append(("Til", m.to))
+        if !m.cc.isEmpty { fields.append(("Kopi", m.cc)) }
+        let header = "---------- Videresendt e-post ----------\n" + fields.map { "\($0.0): \($0.1)" }.joined(separator: "\n") + "\n"
         d.attachments = m.attachments.map {
             OutgoingAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
         }
         d.fromEmail = m.accountEmail.isEmpty ? nil : m.accountEmail
-        d.body = signatureBlock(for: d.fromEmail) + header + "\n" + (m.plainText ?? HTMLText.strip(m.html ?? ""))
+        d.body = signatureBlock(for: d.fromEmail)
+        d.quoteText = header + "\n" + (m.plainText ?? HTMLText.strip(m.html ?? ""))
+        d.quoteHTML = RichText.forwardBlock(header: fields, html: m.html, plain: m.plainText)
         draft = d
         draftStatus = nil
         showCompose = true
@@ -690,9 +718,10 @@ final class MailStore: ObservableObject {
         guard total <= OutgoingAttachment.maxTotalBytes else {
             throw MailError.invalidInput("Vedleggene er for store (\(OutgoingAttachment.sizeText(total))). Til sammen kan de være opptil \(OutgoingAttachment.sizeText(OutgoingAttachment.maxTotalBytes)).")
         }
-        let msg = OutgoingMessage(to: list(d.to), cc: list(d.cc),
-                                  subject: d.subject, body: d.body, inReplyTo: d.inReplyTo,
+        var msg = OutgoingMessage(to: list(d.to), cc: list(d.cc),
+                                  subject: d.subject, body: d.fullText, inReplyTo: d.inReplyTo,
                                   attachments: d.attachments)
+        msg.html = d.fullHTML
         guard !(msg.to + msg.cc).isEmpty else { throw MailError.invalidInput("Legg inn minst én mottaker.") }
         for addr in msg.to + msg.cc where !SMTPClient.isSafeAddress(addr) {
             throw MailError.invalidInput("Ugyldig e-postadresse: \(addr)")

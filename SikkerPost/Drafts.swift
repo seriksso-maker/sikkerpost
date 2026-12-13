@@ -32,20 +32,18 @@ extension MailStore {
         let old = signatureBlock(for: oldEmail)
         let new = signatureBlock(for: newEmail)
         guard old != new else { return }
-        if !old.isEmpty, let r = draft.body.range(of: old) {
-            draft.body.replaceSubrange(r, with: new)
-        } else if old.isEmpty, !new.isEmpty {
-            // Sett signaturen over sitatet / den videresendte e-posten, ellers nederst.
-            let markers = [" skrev:\n> ", "\n\n---------- Videresendt e-post"]
-            if let r = markers.compactMap({ draft.body.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) {
-                // Finn starten av avsnittet («\n\nOla skrev:»).
-                let before = draft.body[..<r.lowerBound]
-                let start = before.range(of: "\n\n", options: .backwards)?.lowerBound ?? r.lowerBound
-                draft.body.insert(contentsOf: new, at: start)
-            } else {
-                draft.body += new
-            }
+        let text = NSMutableAttributedString(attributedString: draft.rich)
+        let r = old.isEmpty ? NSRange(location: NSNotFound, length: 0)
+                            : (text.string as NSString).range(of: old, options: .backwards)
+        if r.location != NSNotFound {
+            text.replaceCharacters(in: r, with: RichText.plain(new))
+        } else if !new.isEmpty {
+            // Sitatet ligger for seg selv, så signaturen havner nederst i teksten din.
+            text.append(RichText.plain(new))
+        } else {
+            return
         }
+        draft.rich = text
     }
 
     /// Har utkastet noe som er verdt å ta vare på?
@@ -99,8 +97,9 @@ extension MailStore {
                 return
             }
             var msg = OutgoingMessage(to: Self.addressList(d.to), cc: Self.addressList(d.cc),
-                                      subject: d.subject, body: d.body, inReplyTo: d.inReplyTo,
+                                      subject: d.subject, body: d.fullText, inReplyTo: d.inReplyTo,
                                       attachments: d.attachments)
+            msg.html = d.fullHTML
             msg.messageID = SMTPClient.newMessageID(for: a)
             let raw = Data(SMTPClient.build(msg, account: a).utf8)
             let uid = try await client.append(folder, message: raw, flags: "\\Seen \\Draft")
@@ -155,7 +154,16 @@ extension MailStore {
         d.to = m.to
         d.cc = m.cc
         d.subject = m.subject == "(uten emne)" ? "" : m.subject
-        d.body = m.plainText ?? HTMLText.strip(m.html ?? "")
+        if let html = m.html {
+            let parts = RichText.splitDraft(html)
+            d.rich = RichText.importHTML(parts.body) ?? RichText.plain(m.plainText ?? HTMLText.strip(parts.body))
+            if let q = parts.quote, !q.isEmpty {
+                d.quoteHTML = q
+                d.quoteText = HTMLText.strip(q)
+            }
+        } else {
+            d.body = m.plainText ?? ""
+        }
         d.attachments = m.attachments.map {
             OutgoingAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data)
         }

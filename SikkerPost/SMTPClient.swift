@@ -12,6 +12,8 @@ struct OutgoingMessage {
     var attachments: [OutgoingAttachment] = []
     /// Fast Message-ID (brukes for utkast og planlagt sending). nil = lages ny.
     var messageID: String? = nil
+    /// HTML-utgaven. Når den finnes sendes både tekst og HTML (multipart/alternative).
+    var html: String? = nil
 }
 
 /// En fil som skal sendes med e-posten. Holdes bare i minnet til e-posten er sendt.
@@ -141,16 +143,31 @@ enum SMTPClient {
         // Base64 gjør at innholdet aldri kan tolkes som SMTP-kommandoer.
         let text = base64Lines(Data(m.body.replacingOccurrences(of: "\r\n", with: "\n")
                                           .replacingOccurrences(of: "\n", with: "\r\n").utf8))
+        // Selve teksten: bare tekst, eller tekst + HTML (programmet hos mottakeren velger).
+        let mainHeaders: String
+        let mainBody: String
+        if let html = m.html, !html.isEmpty {
+            let alt = "mailpulse-alt-" + UUID().uuidString
+            let htmlData = Data(html.replacingOccurrences(of: "\r\n", with: "\n")
+                                    .replacingOccurrences(of: "\n", with: "\r\n").utf8)
+            mainHeaders = "Content-Type: multipart/alternative; boundary=\"\(alt)\""
+            mainBody = "--\(alt)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text
+                + "\r\n--\(alt)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                + base64Lines(htmlData) + "\r\n--\(alt)--"
+        } else {
+            mainHeaders = "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64"
+            mainBody = text
+        }
+
         guard !m.attachments.isEmpty else {
-            h.append("Content-Type: text/plain; charset=utf-8")
-            h.append("Content-Transfer-Encoding: base64")
-            return h.joined(separator: "\r\n") + "\r\n\r\n" + text
+            h.append(mainHeaders)
+            return h.joined(separator: "\r\n") + "\r\n\r\n" + mainBody
         }
 
         let boundary = "mailpulse-" + UUID().uuidString
         h.append("Content-Type: multipart/mixed; boundary=\"\(boundary)\"")
         var parts: [String] = []
-        parts.append("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text)
+        parts.append(mainHeaders + "\r\n\r\n" + mainBody)
         for a in m.attachments {
             let name = sanitizeHeader(a.filename).replacingOccurrences(of: "\"", with: "")
             let mime = a.mimeType.range(of: "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$", options: .regularExpression) != nil
