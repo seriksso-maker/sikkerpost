@@ -16,6 +16,8 @@ struct MessageContextMenu: View {
         Button(store.anyUnflagged(uids) ? "Merk med stjerne" : "Fjern stjerne") {
             Task { await store.toggleFlagged(uids: uids) }
         }
+        PriorityMenuItems(uids: uids)
+        ReminderMenuItems(uids: uids)
         Divider()
         if !many, let m = store.message(uids[0]) {
             Button("Svar") { reply(m.uid) { store.reply() } }

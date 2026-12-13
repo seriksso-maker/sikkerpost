@@ -207,6 +207,7 @@ actor IMAPClient {
             let size = Int(Self.number(after: "RFC822.SIZE ", in: r.text.uppercased()) ?? 0)
             let seen = r.text.range(of: "\\Seen", options: .caseInsensitive) != nil
             let flagged = r.text.range(of: "\\Flagged", options: .caseInsensitive) != nil
+            let answered = r.text.range(of: "\\Answered", options: .caseInsensitive) != nil
             // Hvilken literal er hodet og hvilken er teksten? Rekkefølgen følger svaret fra serveren.
             let upper = r.text.uppercased()
             let headerPos = upper.range(of: "BODY[HEADER")?.lowerBound
@@ -237,7 +238,7 @@ actor IMAPClient {
             result.append(MessageSummary(uid: uid,
                                          from: from.isEmpty ? "(ukjent avsender)" : from,
                                          subject: subject.isEmpty ? "(uten emne)" : subject,
-                                         date: date, seen: seen, flagged: flagged,
+                                         date: date, seen: seen, flagged: flagged, answered: answered,
                                          replyTo: MIME.decodeEncodedWords(MIME.header("reply-to", in: headers) ?? ""),
                                          authResults: MIME.header("authentication-results", in: headers) ?? "",
                                          to: MIME.decodeEncodedWords(MIME.header("to", in: headers) ?? ""),

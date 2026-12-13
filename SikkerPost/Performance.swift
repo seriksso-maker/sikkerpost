@@ -151,6 +151,9 @@ struct VisibleKey: Equatable {
     let category: MailCategory?
     let selected: UInt32?
     let threads: Bool
+    let smart: SmartView?
+    let sort: ListSort
+    let followUps: Int
 }
 
 extension MailStore {
@@ -160,6 +163,7 @@ extension MailStore {
         visibleCache = nil
         categoryCache = [:]
         assessmentCache = [:]
+        priorityCache = [:]
     }
 
     /// Kobler fra og glemmer alt i minnet for en konto som fjernes.

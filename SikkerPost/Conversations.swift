@@ -227,6 +227,7 @@ extension MailStore {
 
     func showUnified(unreadOnly: Bool = false) async {
         self.unreadOnly = unreadOnly
+        smartView = nil
         guard !unified else { return }
         unified = true
         aiFilter = nil

@@ -42,6 +42,7 @@ final class MailStore: ObservableObject {
     var visibleCache: (key: VisibleKey, list: [MessageSummary])?
     var categoryCache: [UInt32: MailCategory] = [:]
     var assessmentCache: [UInt32: SafetyAssessment] = [:]
+    var priorityCache: [UInt32: Priority] = [:]
     /// Siste liste i hver mappe (nøkkel: «e-post|mappe»), så mappen vises med en gang du går tilbake til den.
     /// Bare i minnet.
     var folderMessages: [String: [MessageSummary]] = [:]
@@ -79,6 +80,12 @@ final class MailStore: ObservableObject {
     @Published var aiFilter: AIFilter?
     /// Kategorien som vises i innboksen (nil = alle).
     @Published var categoryFilter: MailCategory?
+    /// Smart visning i sidepanelet (Viktig, Venter på meg, Oppfølging). nil = vanlig mappe.
+    @Published var smartView: SmartView?
+    /// Rekkefølgen i lista: nyeste først eller høyest prioritet først.
+    @Published var listSort: ListSort = ListSort(rawValue: UserDefaults.standard.string(forKey: ListSort.key) ?? "") ?? .newest {
+        didSet { UserDefaults.standard.set(listSort.rawValue, forKey: ListSort.key) }
+    }
     /// Regel som lages fra høyreklikkmenyen («Lag regel …»).
     @Published var ruleDraft: MailRule?
     /// Det siste søket med filtre (fylles inn igjen neste gang filtervinduet åpnes).
@@ -401,6 +408,7 @@ final class MailStore: ObservableObject {
         selectedFolder = folder
         aiFilter = nil
         categoryFilter = nil
+        smartView = nil
         // Vis det vi hadde fra sist med en gang; lista oppdateres når serveren har svart.
         messages = account.flatMap { folderMessages[folderKey($0.email, folder.path)] } ?? []
         selectedUID = nil
@@ -501,9 +509,11 @@ final class MailStore: ObservableObject {
     var visibleMessages: [MessageSummary] {
         let key = VisibleKey(version: listVersion, query: searchText, unreadOnly: unreadOnly,
                              category: categoriesActive ? categoryFilter : nil,
-                             selected: selectedUID, threads: threadsEnabled)
+                             selected: selectedUID, threads: threadsEnabled,
+                             smart: smartViewActive ? smartView : nil, sort: listSort,
+                             followUps: FollowUpStore.shared.version)
         if let cached = visibleCache, cached.key == key { return cached.list }
-        let list = computeVisibleMessages()
+        let list = sortedForList(computeVisibleMessages())
         visibleCache = (key, list)
         return list
     }
@@ -519,6 +529,9 @@ final class MailStore: ObservableObject {
                 list = list.filter { category(of: $0) == cat || $0.uid == selectedUID }
             }
             if unreadOnly { list = list.filter { !$0.seen || $0.uid == selectedUID } }
+            if smartViewActive, let sv = smartView {
+                list = list.filter { matchesSmartView(sv, $0, members: [$0]) || $0.uid == selectedUID }
+            }
             return list.filter(matches)
         }
         var out: [MessageSummary] = []
@@ -527,6 +540,7 @@ final class MailStore: ObservableObject {
             if let cat, category(of: m) != cat, m.uid != selectedUID { continue }
             let members = (threads.members[m.uid] ?? [m.uid]).compactMap { message($0) }
             if unreadOnly && !members.contains(where: { !$0.seen || $0.uid == selectedUID }) { continue }
+            if smartViewActive, let sv = smartView, m.uid != selectedUID, !matchesSmartView(sv, m, members: members) { continue }
             if !q.isEmpty && !members.contains(where: matches) { continue }
             out.append(m)
         }
@@ -556,7 +570,10 @@ final class MailStore: ObservableObject {
     }
 
     /// Overskriften over lista.
-    var listTitle: String { unified ? "Alle innbokser" : selectedFolder.displayName }
+    var listTitle: String {
+        if smartViewActive, let sv = smartView { return sv.title }
+        return unified ? "Alle innbokser" : selectedFolder.displayName
+    }
 
     /// I Sendt og Utkast er det mottakeren som er interessant, ikke deg selv.
     var showsRecipients: Bool {

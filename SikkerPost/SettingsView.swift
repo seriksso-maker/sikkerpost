@@ -10,6 +10,10 @@ struct SettingsView: View {
     @AppStorage(AppDesign.key) private var design = AppDesign.ren.rawValue
     @AppStorage(AppDesign.iconRowKey) private var iconRow = true
     @AppStorage(MailStore.categoriesKey) private var categories = true
+    @AppStorage(Panels.overview) private var showOverview = true
+    @AppStorage(Triage.badgesKey) private var priorityBadges = true
+    @AppStorage(AIDraftSettings.key) private var aiDraft = true
+    @AppStorage(AIDraftSettings.actionsKey) private var aiActions = true
 
     var body: some View {
         TabView {
@@ -46,7 +50,7 @@ struct SettingsView: View {
             } header: {
                 Text("Utseende").font(.headline)
             } footer: {
-                Text("«Mørk modus» og «Natt kompakt» er alltid mørke. De andre følger lys eller mørk modus på Mac-en.")
+                Text("«Mørk modus», «Natt kompakt» og «Glød» er alltid mørke. De andre følger lys eller mørk modus på Mac-en.")
                     .font(.caption).foregroundColor(Theme.neutralText)
             }
 
@@ -57,13 +61,14 @@ struct SettingsView: View {
                     .disabled(!showList)
                     .help("Lista eller lesefeltet må alltid vises.")
                 Toggle("Avsenderpanel (høyre kolonne)", isOn: $showContact)
+                Toggle("Oversikt (AI-dashbord helt til høyre)", isOn: $showOverview)
                 Button("Vis alle kolonnene") {
-                    showFolders = true; showList = true; showReader = true; showContact = true
+                    showFolders = true; showList = true; showReader = true; showContact = true; showOverview = true
                 }
             } header: {
                 Text("Kolonner").font(.headline)
             } footer: {
-                Text("Du kan også bruke ⌥⌘1–4 eller knappen øverst til høyre i hovedvinduet.")
+                Text("Du kan også bruke ⌥⌘1–4 og ⌥⌘6, eller knappene øverst til høyre i hovedvinduet.")
                     .font(.caption).foregroundColor(Theme.neutralText)
             }
 
@@ -76,6 +81,17 @@ struct SettingsView: View {
                     set: { store.setImagesAlways($0) }))
             } header: {
                 Text("Lesing").font(.headline)
+            }
+
+            Section {
+                Toggle("Vis prioritet (P1 Høy, P2 Middels, P3 Lav) i lista", isOn: $priorityBadges)
+                Toggle("Vis AI-utkast til svar under e-post", isOn: $aiDraft)
+                Toggle("Vis foreslåtte handlinger (kalender, påminnelse, utsett)", isOn: $aiActions)
+            } header: {
+                Text("AI-hjelp").font(.headline)
+            } footer: {
+                Text("Prioritet, utkast og handlinger lages på Mac-en. «Lag på nytt» i utkastet bruker Apple Intelligence eller Claude hvis det er valgt i AI-assistenten. Høyreklikk en e-post for å sette prioritet selv.")
+                    .font(.caption).foregroundColor(Theme.neutralText)
             }
         }
         .groupedFormIfAvailable()

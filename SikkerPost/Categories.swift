@@ -131,6 +131,7 @@ extension MailStore {
             await select(folder: inbox)
         }
         categoryFilter = c
+        smartView = nil
         selectedUID = nil
         currentMessage = nil
     }
