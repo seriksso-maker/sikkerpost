@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(Triage.badgesKey) private var priorityBadges = true
     @AppStorage(AIDraftSettings.key) private var aiDraft = true
     @AppStorage(AIDraftSettings.actionsKey) private var aiActions = true
+    @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
 
     var body: some View {
         TabView {
@@ -87,6 +88,7 @@ struct SettingsView: View {
                 Toggle("Vis prioritet (P1 Høy, P2 Middels, P3 Lav) i lista", isOn: $priorityBadges)
                 Toggle("Vis AI-utkast til svar under e-post", isOn: $aiDraft)
                 Toggle("Vis foreslåtte handlinger (kalender, påminnelse, utsett)", isOn: $aiActions)
+                Toggle("Vis AI-tillit i oversikten", isOn: $showConfidence)
             } header: {
                 Text("AI-hjelp").font(.headline)
             } footer: {

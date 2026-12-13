@@ -7,6 +7,8 @@ import SwiftUI
 struct OverviewPanel: View {
     @EnvironmentObject var store: MailStore
     @ObservedObject private var followUps = FollowUpStore.shared
+    @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
+    static let confidenceKey = "overview.confidence.v1"
 
     var body: some View {
         let inbox = store.unified || store.selectedFolder.kind == .inbox
@@ -24,7 +26,7 @@ struct OverviewPanel: View {
                 if inbox { inboxCard } else { folderNote }
                 weekCard
                 if inbox { categoriesCard }
-                if inbox { confidenceCard }
+                if inbox && showConfidence { confidenceCard }
                 remindersCard
                 automationCard
             }
