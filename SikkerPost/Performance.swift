@@ -269,3 +269,70 @@ extension MailStore {
         return value
     }
 }
+
+// MARK: - Utregninger for en åpen e-post
+
+/// Det som regnes ut fra selve e-postteksten (ren tekst, blokkerte bilder, foreslåtte handlinger).
+///
+/// Lesefeltet tegnes på nytt mange ganger mens du klikker rundt (hver gang noe i appen endres).
+/// Før ble hele HTML-en gjennomsøkt med regulære uttrykk og datodetektor hver gang. Nå gjøres det
+/// én gang per e-post og huskes i minnet (bare de siste e-postene, ingenting på disken).
+@MainActor
+enum MessageAnalysis {
+    private static var texts: [String: String] = [:]
+    private static var blocked: [String: Int] = [:]
+    private static var actionLists: [String: [SuggestedAction]] = [:]
+    private static let maxEntries = 60
+
+    /// Hva som skiller én e-post fra en annen. Lengdene er med i tilfelle Message-ID mangler eller er lik.
+    private static func key(_ m: MessageBody) -> String {
+        "\(m.accountEmail.lowercased())|\(m.messageID)|\(m.subject)|\(m.date?.timeIntervalSince1970 ?? 0)|\(m.html?.utf8.count ?? -1)|\(m.plainText?.utf8.count ?? -1)"
+    }
+
+    private static func trim<V>(_ dict: inout [String: V]) {
+        if dict.count > maxEntries { dict.removeAll(keepingCapacity: true) }
+    }
+
+    /// E-posten som ren tekst (fra HTML hvis den ikke har en tekstdel).
+    static func text(of m: MessageBody) -> String {
+        if let t = m.plainText { return t }
+        let k = key(m)
+        if let t = texts[k] { return t }
+        let t = HTMLText.strip(m.html ?? "")
+        trim(&texts)
+        texts[k] = t
+        return t
+    }
+
+    /// Antall bilder og annet fra internett som er stoppet.
+    static func blockedImages(in m: MessageBody) -> Int {
+        guard let html = m.html, !html.isEmpty else { return 0 }
+        let k = key(m)
+        if let n = blocked[k] { return n }
+        let n = Safety.blockedRemoteContent(in: html)
+        trim(&blocked)
+        blocked[k] = n
+        return n
+    }
+
+    /// Foreslåtte handlinger (kalender, påminnelse, forfall …).
+    static func actions(for m: MessageBody, category: MailCategory?) -> [SuggestedAction] {
+        let k = key(m) + "|\(category.map { "\($0)" } ?? "-")"
+        if let a = actionLists[k] { return a }
+        let a = ActionFinder.actions(for: m, category: category)
+        trim(&actionLists)
+        actionLists[k] = a
+        return a
+    }
+}
+
+// MARK: - Utkastet i skrivevinduet
+
+/// Utkastet som skrives nå. Ligger utenfor MailStore med vilje: før tegnet hele hovedvinduet
+/// (lista, lesefeltet og sidepanelet) seg på nytt for hvert tastetrykk i skrivevinduet.
+/// Nå er det bare skrivevinduet som følger med på utkastet.
+@MainActor
+final class DraftModel: ObservableObject {
+    static let shared = DraftModel()
+    @Published var draft = MailStore.OutgoingDraft()
+}

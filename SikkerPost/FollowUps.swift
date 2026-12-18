@@ -229,7 +229,7 @@ struct SuggestedActionsBar: View {
     @State private var customReminder = false
 
     var body: some View {
-        let actions = ActionFinder.actions(for: message, category: store.summary(matching: message).map { store.category(of: $0) })
+        let actions = MessageAnalysis.actions(for: message, category: store.summary(matching: message).map { store.category(of: $0) })
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 Image(systemName: "wand.and.stars").font(.system(size: 11))

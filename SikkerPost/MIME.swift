@@ -325,11 +325,13 @@ enum MIME {
     }
 
     /// Dekoder "=?UTF-8?B?...?=" og "=?iso-8859-1?Q?...?=" i hoder (RFC 2047).
+    private static let encodedWordRegex = try? NSRegularExpression(pattern: #"=\?([^?]+)\?([bBqQ])\?([^?]*)\?="#)
+
     static func decodeEncodedWords(_ input: String) -> String {
         guard input.contains("=?") else { return input }
         // Mellomrom mellom to kodede ord skal fjernes.
         let joined = input.replacingOccurrences(of: #"\?=\s+=\?"#, with: "?==?", options: .regularExpression)
-        guard let regex = try? NSRegularExpression(pattern: #"=\?([^?]+)\?([bBqQ])\?([^?]*)\?="#) else { return input }
+        guard let regex = encodedWordRegex else { return input }
 
         var output = ""
         var last = joined.startIndex
@@ -356,14 +358,22 @@ enum MIME {
     static func parseDate(_ s: String) -> Date? {
         var str = s.trimmingCharacters(in: .whitespaces)
         if let paren = str.firstIndex(of: "(") { str = String(str[..<paren]).trimmingCharacters(in: .whitespaces) }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        for format in ["EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z",
-                       "EEE, d MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm:ss zzz"] {
-            f.dateFormat = format
+        for f in dateFormatters {
             if let d = f.date(from: str) { return d }
         }
         return nil
+    }
+
+    /// Lages én gang (å lage en DateFormatter er tregt, og det skjedde for hver e-post i lista).
+    /// Hver har sitt eget format og endres aldri, så de kan brukes fra flere tråder samtidig.
+    private static let dateFormatters: [DateFormatter] = [
+        "EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z",
+        "EEE, d MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm:ss zzz",
+    ].map { format in
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        return f
     }
 
     // MARK: - Hjelpere

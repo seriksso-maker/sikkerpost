@@ -259,6 +259,8 @@ struct SecurityBadge: View {
 /// «Signer» og «Krypter» i skrivevinduet.
 struct SMIMEToggles: View {
     @EnvironmentObject var store: MailStore
+    /// Følger utkastet (det ligger utenfor MailStore, se DraftModel).
+    @ObservedObject private var draftModel = DraftModel.shared
     @State private var hasIdentity = false
 
     var body: some View {
