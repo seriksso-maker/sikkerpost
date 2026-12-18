@@ -28,9 +28,17 @@ final class MailStore: ObservableObject {
     @Published var unreadCounts: [String: Int] = [:]
     @Published var messages: [MessageSummary] = [] {
         didSet {
-            threads = MessageThreads.build(messages)
-            messageIndex = Dictionary(messages.enumerated().map { ($1.uid, $0) }, uniquingKeysWith: { a, _ in a })
+            // Bare flagg endret (lest, stjerne, besvart)? Da er samtalene, oppslaget og
+            // sikkerhetsvurderingene de samme, og trenger ikke regnes ut på nytt.
+            let sameMessages = oldValue.count == messages.count
+                && zip(oldValue, messages).allSatisfy { $0.uid == $1.uid && $0.messageID == $1.messageID && $0.from == $1.from }
+            if !sameMessages {
+                threads = MessageThreads.build(messages)
+                messageIndex = Dictionary(messages.enumerated().map { ($1.uid, $0) }, uniquingKeysWith: { a, _ in a })
+            }
+            let keptAssessments = assessmentCache
             invalidateListCaches()
+            if sameMessages { assessmentCache = keptAssessments }
             rememberFolderList()
         }
     }
@@ -98,7 +106,11 @@ final class MailStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var showCompose = false
     @Published var showAssistant = false
-    @Published var draft = OutgoingDraft()
+    /// Utkastet i skrivevinduet. Lagres i DraftModel, så bare skrivevinduet tegnes på nytt mens du skriver.
+    var draft: OutgoingDraft {
+        get { DraftModel.shared.draft }
+        set { DraftModel.shared.draft = newValue }
+    }
     @Published var searchText = ""
     @Published var unreadOnly = false
     /// Adresser du har sendt e-post til. Hentes fra «Sendte elementer» og holdes bare i minnet.
@@ -377,7 +389,8 @@ final class MailStore: ObservableObject {
                 list[i].accountEmail = account.email
                 list[i].folderPath = folderPath
             }
-            if selectedFolder.path == folderPath && !unified {
+            // Uendret liste (vanlig ved «Hent ny post») skal ikke tegne alt på nytt.
+            if selectedFolder.path == folderPath && !unified && messages != list {
                 messages = list
             }
             await updateUnreadCounts(using: client)

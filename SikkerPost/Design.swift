@@ -62,10 +62,22 @@ enum AppDesign: String, CaseIterable, Identifiable {
     static let iconRowKey = "iconRow.v1"
 
     static func from(_ raw: String) -> AppDesign { AppDesign(rawValue: raw) ?? .ren }
-    static var current: AppDesign { from(UserDefaults.standard.string(forKey: key) ?? "") }
+    /// Utseendet som er valgt. Leses av alle fargene hver gang noe tegnes, så det huskes
+    /// og leses bare på nytt når innstillingene endres.
+    static var current: AppDesign {
+        _ = defaultsObserver
+        if let c = cachedCurrent { return c }
+        let d = from(UserDefaults.standard.string(forKey: key) ?? "")
+        cachedCurrent = d
+        return d
+    }
+    private static var cachedCurrent: AppDesign?
+    private static let defaultsObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in AppDesign.cachedCurrent = nil }
 
     /// «Mørk modus» og «Natt kompakt» tvinger mørkt utseende. De andre følger innstillingen på Mac-en.
     static func applyAppearance(_ raw: String) {
+        cachedCurrent = nil
         NSApp.appearance = from(raw).forcedDark ? NSAppearance(named: .darkAqua) : nil
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 /// Hovedvinduet: sidepanel med mapper til venstre, og til høyre søk og knapper øverst,
@@ -811,13 +812,16 @@ struct MessageListPane: View {
                                            priority: showPriority ? store.priority(of: msg) : nil,
                                            reminder: FollowUpStore.shared.item(for: msg.messageID)?.due)
                                     .id(msg.uid)
-                                    .onTapGesture(count: 2) {
-                                        store.selection = [msg.uid]
-                                        store.selectedUID = msg.uid
-                                        MessageWindows.open(uid: msg.uid, subject: msg.subject,
-                                                            folder: store.selectedFolder, store: store)
-                                    }
+                                    // Én trykk-handling som ser på klikktallet selv. Med to separate (count: 2 og 1)
+                                    // venter SwiftUI på dobbeltklikk-tiden før et vanlig klikk virker, og lista føles treg.
                                     .onTapGesture {
+                                        if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                                            store.selection = [msg.uid]
+                                            store.selectedUID = msg.uid
+                                            MessageWindows.open(uid: msg.uid, subject: msg.subject,
+                                                                folder: store.selectedFolder, store: store)
+                                            return
+                                        }
                                         store.click(msg.uid)
                                         if store.openInWindow, store.selection.count == 1 {
                                             MessageWindows.open(uid: msg.uid, subject: msg.subject,
@@ -1165,7 +1169,7 @@ struct MessageDetailView: View {
 
     private var showImagesBanner: Bool {
         !plainTextOnly && message.html != nil && !imagesAllowed
-            && Safety.blockedRemoteContent(in: message.html) > 0
+            && MessageAnalysis.blockedImages(in: message) > 0
     }
 
     var body: some View {
@@ -1360,7 +1364,7 @@ struct MessageDetailView: View {
                 .id(imagesAllowed)
         } else {
             ScrollView {
-                Text(message.plainText ?? HTMLText.strip(message.html ?? ""))
+                Text(MessageAnalysis.text(of: message))
                     .font(.system(size: 13.5))
                     .lineSpacing(3)
                     .textSelection(.enabled)
@@ -1372,7 +1376,7 @@ struct MessageDetailView: View {
     }
 
     private var footer: some View {
-        let blocked = Safety.blockedRemoteContent(in: message.html)
+        let blocked = MessageAnalysis.blockedImages(in: message)
         let imagesText = blocked == 0 ? "Ingen sporing funnet"
             : (imagesAllowed ? "Bilder lastet ned" : "\(blocked) eksterne bilder blokkert")
         return HStack(spacing: 16) {

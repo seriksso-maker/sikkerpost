@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 /// Skrive ny e-post: Send-knapp øverst, felt for mottakere og emne, og selve teksten under.
 struct ComposeView: View {
     @EnvironmentObject var store: MailStore
+    /// Følger utkastet (det ligger utenfor MailStore, se DraftModel).
+    @ObservedObject private var draftModel = DraftModel.shared
     @State private var sending = false
     @State private var error: String?
     @State private var autosave: Task<Void, Never>?
