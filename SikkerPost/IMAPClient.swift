@@ -137,11 +137,6 @@ actor IMAPClient {
 
     nonisolated var isBroken: Bool { conn.broken }
 
-    /// Velger innboksen og returnerer antall meldinger.
-    func selectInbox() async throws -> Int {
-        try await select("INBOX", readOnly: false)
-    }
-
     /// Velger en mappe. `readOnly` (EXAMINE) endrer ingenting på serveren.
     func select(_ mailbox: String, readOnly: Bool) async throws -> Int {
         selected = nil
@@ -370,15 +365,6 @@ actor IMAPClient {
             pendingCount = nil
         }
         return result
-    }
-
-    /// Antall uleste meldinger i en mappe (uten å åpne den).
-    func unseenCount(_ mailbox: String) async throws -> Int {
-        let responses = try await command("STATUS \(quote(mailbox)) (UNSEEN)")
-        for r in responses where r.text.uppercased().contains("UNSEEN") {
-            if let n = Self.number(after: "UNSEEN ", in: r.text.uppercased()) { return Int(n) }
-        }
-        return 0
     }
 
     // MARK: - Ny e-post i sanntid (IDLE), utkast (APPEND)

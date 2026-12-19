@@ -16,8 +16,6 @@ struct Account: Codable, Equatable {
 
     var usesGoogle: Bool { auth == GoogleOAuth.authKind }
 
-    /// Den gamle nøkkelen fra da appen bare hadde én konto. Leses én gang og flyttes over.
-    static let defaultsKey = "account.v1"
     static let listKey = "accounts.v1"
     static let activeKey = "activeAccount.v1"
 
@@ -25,15 +23,9 @@ struct Account: Codable, Equatable {
     var label: String { displayName.isEmpty ? email : displayName }
 
     static func loadAll() -> [Account] {
-        if let data = UserDefaults.standard.data(forKey: listKey),
-           let list = try? JSONDecoder().decode([Account].self, from: data) {
-            return list
-        }
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let old = try? JSONDecoder().decode(Account.self, from: data) else { return [] }
-        saveAll([old])
-        UserDefaults.standard.removeObject(forKey: defaultsKey)
-        return [old]
+        guard let data = UserDefaults.standard.data(forKey: listKey),
+              let list = try? JSONDecoder().decode([Account].self, from: data) else { return [] }
+        return list
     }
 
     static func saveAll(_ list: [Account]) {

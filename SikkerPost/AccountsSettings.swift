@@ -270,17 +270,3 @@ private struct AccountDetail: View {
         }
     }
 }
-
-private struct LabeledRow: View {
-    let label: String
-    let value: String
-    init(_ label: String, _ value: String) { self.label = label; self.value = value }
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundColor(Theme.neutralText).frame(width: 130, alignment: .leading)
-            Text(value).textSelection(.enabled).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 12.5))
-    }
-}

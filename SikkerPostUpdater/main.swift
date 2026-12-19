@@ -9,7 +9,7 @@ import Foundation
 //   2. Sjekker at det virkelig er MailPulse og at signaturen er hel.
 //   3. Venter til MailPulse er lukket, bytter ut appen og starter den igjen.
 //
-// Bruk: MailPulseUpdater <sti til appen> <prosess-id til appen> [--gi-nytt-navn]
+// Bruk: MailPulseUpdater <sti til appen> <prosess-id til appen>
 //
 // MailPulse het tidligere SMail, og før det SikkerPost. Appen installeres alltid som
 // «MailPulse.app» i samme mappe, og en gammel «SMail.app» eller «SikkerPost.app» fjernes.
@@ -82,11 +82,6 @@ final class Updater: NSObject, NSApplicationDelegate {
         let target = current.deletingLastPathComponent().appendingPathComponent("MailPulse.app")
         let parentPID = args.count > 2 ? (pid_t(args[2]) ?? 0) : 0
 
-        if args.contains("--gi-nytt-navn") {
-            await renameOnly(from: current, to: target, parentPID: parentPID)
-            return
-        }
-
         do {
             let fm = FileManager.default
             let work = fm.temporaryDirectory.appendingPathComponent("MailPulseOppdatering-\(UUID().uuidString)")
@@ -145,25 +140,6 @@ final class Updater: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
         } catch {
             fail(error.localizedDescription)
-        }
-    }
-
-    /// Bare gi programfilen nytt navn (SMail.app/SikkerPost.app → MailPulse.app) og starte appen igjen.
-    private func renameOnly(from current: URL, to target: URL, parentPID: pid_t) async {
-        setStatus("Gir appen nytt navn: MailPulse …")
-        progress.isIndeterminate = true
-        await waitForExit(parentPID)
-        do {
-            let fm = FileManager.default
-            if current.path != target.path {
-                if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-                try fm.moveItem(at: current, to: target)
-            }
-            setStatus("Starter MailPulse …")
-            _ = try await NSWorkspace.shared.openApplication(at: target, configuration: NSWorkspace.OpenConfiguration())
-            NSApp.terminate(nil)
-        } catch {
-            fail("Kunne ikke gi appen nytt navn (\(error.localizedDescription)). Du kan gi appen i Programmer nytt navn til «MailPulse» selv.")
         }
     }
 

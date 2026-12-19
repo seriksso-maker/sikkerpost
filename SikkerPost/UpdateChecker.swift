@@ -56,41 +56,17 @@ final class UpdateChecker: ObservableObject {
 
     /// Starter hjelpeprogrammet og lukker appen. Hjelpeprogrammet åpner den nye versjonen etterpå.
     func installUpdate() {
-        launchHelper(extraArguments: [])
+        launchHelper()
     }
 
-    // MARK: - Navnebytte fra SikkerPost/SMail til MailPulse
-
-    /// Navnene appen har hatt før. Ligger den fortsatt under et av dem, tilbyr vi å gi den nytt navn.
-    static let oldAppNames = ["SMail.app", "SikkerPost.app"]
-
-    @Published var showRenamePrompt = false
-
-    /// Ligger appen fortsatt som «SMail.app» eller «SikkerPost.app» på disken (etter oppdatering fra en eldre versjon)?
-    var needsRename: Bool {
-        let url = Bundle.main.bundleURL
-        return Self.oldAppNames.contains(url.lastPathComponent)
-            && !url.path.contains("/AppTranslocation/")
-            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/MailPulseUpdater.app").path)
-    }
-
-    func checkRename() {
-        if needsRename { showRenamePrompt = true }
-    }
-
-    /// Lar hjelpeprogrammet gi programfilen nytt navn (MailPulse.app) og starte appen på nytt.
-    func finishRename() {
-        launchHelper(extraArguments: ["--gi-nytt-navn"])
-    }
-
-    private func launchHelper(extraArguments: [String]) {
+    private func launchHelper() {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/MailPulseUpdater.app")
         guard FileManager.default.fileExists(atPath: helper.path) else {
             message = "Fant ikke oppdateringsprogrammet. Last ned MailPulse på nytt fra nedlastingssiden."
             return
         }
         let config = NSWorkspace.OpenConfiguration()
-        config.arguments = [Bundle.main.bundleURL.path, String(ProcessInfo.processInfo.processIdentifier)] + extraArguments
+        config.arguments = [Bundle.main.bundleURL.path, String(ProcessInfo.processInfo.processIdentifier)]
         config.createsNewApplicationInstance = true
         config.activates = true
         NSWorkspace.shared.openApplication(at: helper, configuration: config) { _, error in

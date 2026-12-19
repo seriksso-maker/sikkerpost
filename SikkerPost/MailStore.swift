@@ -612,7 +612,6 @@ final class MailStore: ObservableObject {
 
     // MARK: - Flytte
 
-    var canArchive: Bool { folder(.archive) != nil && selectedFolder.kind == .inbox }
     var canMoveToJunk: Bool { folder(.junk) != nil && selectedFolder.kind != .junk }
 
     func deleteCurrent() async { await delete(uids: actionUIDs) }

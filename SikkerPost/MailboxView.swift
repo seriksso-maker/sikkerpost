@@ -128,7 +128,6 @@ private struct KeyboardShortcuts: View {
 
 struct TopBar: View {
     @EnvironmentObject var store: MailStore
-    @FocusState private var searchFocused: Bool
     @AppStorage(Panels.contact) private var showContactPanel = true
     @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue

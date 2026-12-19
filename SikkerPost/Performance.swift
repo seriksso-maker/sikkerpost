@@ -57,13 +57,6 @@ actor IMAPPool {
         }
     }
 
-    /// Kobler fra alt (når appen avsluttes).
-    func dropAll() async {
-        let all = idle.values.flatMap { $0 }
-        idle = [:]
-        for e in all { await e.client.reallyLogout() }
-    }
-
     private func prune() {
         let limit = Date().addingTimeInterval(-maxIdle)
         for (key, list) in idle {

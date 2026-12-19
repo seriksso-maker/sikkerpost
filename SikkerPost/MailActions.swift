@@ -216,12 +216,12 @@ extension MailStore {
     }
 
     static func encodeDrag(folder: MailFolder, uids: [UInt32]) -> String {
-        "smail-uids\n\(folder.path)\n" + uids.map(String.init).joined(separator: ",")
+        "mailpulse-uids\n\(folder.path)\n" + uids.map(String.init).joined(separator: ",")
     }
 
     static func decodeDrag(_ s: String) -> (String, [UInt32])? {
         let parts = s.components(separatedBy: "\n")
-        guard parts.count == 3, parts[0] == "smail-uids" else { return nil }
+        guard parts.count == 3, parts[0] == "mailpulse-uids" else { return nil }
         let uids = parts[2].split(separator: ",").compactMap { UInt32($0) }
         return uids.isEmpty ? nil : (parts[1], uids)
     }
@@ -327,7 +327,7 @@ final class ListKeyMonitor {
     private static func listHasFocus() -> Bool {
         guard let window = NSApp.keyWindow,
               window.sheetParent == nil, window.attachedSheet == nil,
-              window.identifier?.rawValue != "smail.message" else { return false }
+              window.identifier?.rawValue != "mailpulse.message" else { return false }
         guard let responder = window.firstResponder else { return true }
         if responder is NSText { return false }   // søkefelt og andre tekstfelt
         let name = String(describing: type(of: responder))

@@ -17,7 +17,6 @@ enum Theme {
     static let warnSoft    = dynamic(light: 0xFFF5DB, dark: 0x3D3214)
     static let warnBorder  = dynamic(light: 0xF2D58A, dark: 0x6B5520)
     static let warnText    = dynamic(light: 0x5C3D00, dark: 0xF6DFA0)
-    static let neutralSoft = dynamic(light: 0xF1F1EF, dark: 0x2E2E2E)
     static let neutralText = dynamic(light: 0x6B6B6B, dark: 0xA8A8A8)
     static let muted       = dynamic(light: 0xA3A3A3, dark: 0x707070)
     static let ribbon      = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
@@ -83,36 +82,6 @@ extension NSColor {
                   green: CGFloat((hex >> 8) & 0xFF) / 255,
                   blue: CGFloat(hex & 0xFF) / 255,
                   alpha: 1)
-    }
-}
-
-/// Liten merkelapp som «Kjent avsender» eller «Mistenkelig avsender».
-struct TrustTag: View {
-    let assessment: SafetyAssessment
-
-    var body: some View {
-        Text(assessment.label)
-            .font(.caption)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(background))
-            .foregroundColor(foreground)
-    }
-
-    private var background: Color {
-        switch assessment.level {
-        case .suspicious: return Theme.warnSoft
-        case .unknown: return Theme.neutralSoft
-        default: return Theme.accentSoft
-        }
-    }
-
-    private var foreground: Color {
-        switch assessment.level {
-        case .suspicious: return Theme.warnText
-        case .unknown: return Theme.neutralText
-        default: return Theme.accentText
-        }
     }
 }
 
