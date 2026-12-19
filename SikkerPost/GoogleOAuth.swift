@@ -5,7 +5,7 @@ import CryptoKit
 import SwiftUI
 
 // «Logg inn med Google» for Gmail, så du slipper app-passord (OAuth 2.0 med PKCE, RFC 7636/8252).
-// Innloggingen skjer i nettleservinduet til macOS; MailPulse ser aldri Google-passordet ditt.
+// Innloggingen skjer i nettleservinduet til macOS; SentIQ ser aldri Google-passordet ditt.
 // Det som lagres i nøkkelringen er en «refresh token» (i stedet for passordet), som kan trekkes
 // tilbake når som helst på myaccount.google.com/permissions.
 // IMAP og SMTP logger inn med XOAUTH2 og et tilgangsbevis som varer en time og fornyes automatisk.
@@ -87,7 +87,7 @@ enum GoogleOAuth {
             throw MailError.server("Svaret fra Google stemte ikke (state). Prøv igjen.")
         }
         if let err = items.first(where: { $0.name == "error" })?.value {
-            throw MailError.server(err == "access_denied" ? "Du ga ikke MailPulse tilgang." : "Google avviste innloggingen (\(err)).")
+            throw MailError.server(err == "access_denied" ? "Du ga ikke SentIQ tilgang." : "Google avviste innloggingen (\(err)).")
         }
         guard let code = items.first(where: { $0.name == "code" })?.value else {
             throw MailError.server("Fikk ingen kode fra Google.")

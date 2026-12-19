@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Regler: «flytt alt fra X til mappe Y». Gjelder ny e-post i innboksen så snart den kommer
-// (mens MailPulse er åpen), og kan kjøres på det som allerede ligger i innboksen.
+// (mens SentIQ er åpen), og kan kjøres på det som allerede ligger i innboksen.
 
 struct MailRule: Codable, Identifiable, Equatable {
     enum Field: String, Codable, CaseIterable, Identifiable {
@@ -203,7 +203,7 @@ struct RulesSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Reglene gjelder ny e-post i innboksen mens MailPulse er åpen. Den første regelen som passer, bestemmer.")
+            Text("Reglene gjelder ny e-post i innboksen mens SentIQ er åpen. Den første regelen som passer, bestemmer.")
                 .font(.caption).foregroundColor(Theme.neutralText).fixedSize(horizontal: false, vertical: true)
             List {
                 ForEach($ruleStore.rules) { $rule in

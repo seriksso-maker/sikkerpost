@@ -194,13 +194,13 @@ enum SMTPClient {
         let mainHeaders: String
         let mainBody: String
         if let ics = m.calendar, !ics.isEmpty {
-            let alt = "mailpulse-cal-" + UUID().uuidString
+            let alt = "sentiq-cal-" + UUID().uuidString
             mainHeaders = "Content-Type: multipart/alternative; boundary=\"\(alt)\""
             mainBody = "--\(alt)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + text
                 + "\r\n--\(alt)\r\nContent-Type: text/calendar; method=REPLY; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
                 + base64Lines(Data(ics.utf8)) + "\r\n--\(alt)--"
         } else if let html = m.html, !html.isEmpty {
-            let alt = "mailpulse-alt-" + UUID().uuidString
+            let alt = "sentiq-alt-" + UUID().uuidString
             let htmlData = Data(html.replacingOccurrences(of: "\r\n", with: "\n")
                                     .replacingOccurrences(of: "\n", with: "\r\n").utf8)
             mainHeaders = "Content-Type: multipart/alternative; boundary=\"\(alt)\""
@@ -217,7 +217,7 @@ enum SMTPClient {
             return h.joined(separator: "\r\n") + "\r\n\r\n" + mainBody
         }
 
-        let boundary = "mailpulse-" + UUID().uuidString
+        let boundary = "sentiq-" + UUID().uuidString
         h.append("Content-Type: multipart/mixed; boundary=\"\(boundary)\"")
         var parts: [String] = []
         parts.append(mainHeaders + "\r\n\r\n" + mainBody)

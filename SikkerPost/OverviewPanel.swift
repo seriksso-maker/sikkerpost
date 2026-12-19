@@ -12,6 +12,7 @@ struct OverviewPanel: View {
     @AppStorage(OverviewPanel.spamGaugeKey) private var showSpamGauge = true
     static let spamGaugeKey = "overview.spamGauge.v1"
     @ObservedObject private var spamFilter = SpamFilter.shared
+    @State private var showSpamDetails = false
 
     var body: some View {
         let inbox = store.unified || store.selectedFolder.kind == .inbox
@@ -249,26 +250,42 @@ struct OverviewPanel: View {
     // MARK: Spamdeteksjon
 
     /// Andelen ny e-post de siste 7 dagene som spamfilteret stoppet.
-    private var spamStats: (stopped: Int, share: Double) {
+    private var spamStats: (stopped: Int, received: Int, share: Double) {
         let stopped = Insights.total(.spam)
         let since = Date().addingTimeInterval(-7 * 86_400)
         let received = store.messages.filter { ($0.date ?? .distantPast) >= since }.count
         let total = stopped + received
-        return (stopped, total == 0 ? 0 : Double(stopped) / Double(total))
+        return (stopped, received, total == 0 ? 0 : Double(stopped) / Double(total))
     }
 
+    /// Klikk på måleren viser mer om spam (SpamDetailsView).
     private var spamGauge: some View {
         let st = spamStats
-        return VStack(spacing: 2) {
-            SpamSpeedometer(value: min(st.share / 0.5, 1))
-                .frame(width: 78, height: 44)
-            Text("\(Int((st.share * 100).rounded())) % spam")
-                .font(.system(size: 13, weight: .semibold))
-            Text("\(st.stopped) stoppet, 7 d")
-                .font(.system(size: 10)).foregroundColor(Theme.neutralText)
+        return Button { showSpamDetails.toggle() } label: {
+            VStack(spacing: 2) {
+                SpamSpeedometer(value: min(st.share / 0.5, 1))
+                    .frame(width: 78, height: 44)
+                Text("\(Int((st.share * 100).rounded())) % spam")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("\(st.stopped) stoppet, 7 d")
+                    .font(.system(size: 10)).foregroundColor(Theme.neutralText)
+                HStack(spacing: 2) {
+                    Text("Detaljer")
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                }
+                .font(.system(size: 10)).foregroundColor(Theme.accent)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
-        .help(spamHelp)
+        .buttonStyle(.plain)
+        .help(spamHelp + " Klikk for mer.")
+        .popover(isPresented: $showSpamDetails, arrowEdge: .leading) {
+            SpamDetailsView(stopped: st.stopped, received: st.received, share: st.share) {
+                showSpamDetails = false
+            }
+            .environmentObject(store)
+        }
     }
 
     private var spamStatusLine: String {

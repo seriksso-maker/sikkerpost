@@ -53,7 +53,7 @@ enum SMIME {
         guard data.withUnsafeBytes({ CMSDecoderUpdateMessage(dec, $0.baseAddress!, data.count) }) == errSecSuccess,
               CMSDecoderFinalizeMessage(dec) == errSecSuccess else {
             info.encrypted = true
-            info.problem = "E-posten er kryptert, men MailPulse fant ikke nøkkelen som trengs. Sertifikatet ditt (med privat nøkkel) må ligge i Nøkkelring."
+            info.problem = "E-posten er kryptert, men SentIQ fant ikke nøkkelen som trengs. Sertifikatet ditt (med privat nøkkel) må ligge i Nøkkelring."
             return (nil, info)
         }
         var enc: DarwinBoolean = false
@@ -138,7 +138,7 @@ enum SMIME {
 
         if let sign {
             let sig = try cms(Data(entity.utf8), signer: sign, recipients: [], detached: true)
-            let b = "mailpulse-signed-" + UUID().uuidString
+            let b = "sentiq-signed-" + UUID().uuidString
             entity = "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"\(b)\"\r\n\r\n"
                 + "Dette er en signert e-post (S/MIME).\r\n"
                 + "--\(b)\r\n" + entity + "\r\n--\(b)\r\n"
@@ -332,13 +332,13 @@ struct EncryptionSettings: View {
             } header: {
                 Text("Dine S/MIME-sertifikater").font(.headline)
             } footer: {
-                Text("For å signere og kryptere trenger du et personlig S/MIME-sertifikat for e-postadressen din (f.eks. gratis fra Actalis). Dobbeltklikk på .p12-filen for å legge det i Nøkkelring. macOS kan spørre om MailPulse får bruke nøkkelen.")
+                Text("For å signere og kryptere trenger du et personlig S/MIME-sertifikat for e-postadressen din (f.eks. gratis fra Actalis). Dobbeltklikk på .p12-filen for å legge det i Nøkkelring. macOS kan spørre om SentIQ får bruke nøkkelen.")
                     .font(.caption).foregroundColor(Theme.neutralText).fixedSize(horizontal: false, vertical: true)
             }
             Section {
                 Toggle("Signer alltid når jeg har sertifikat", isOn: $signDefault)
                 Toggle("Krypter automatisk når alle mottakerne har sertifikat", isOn: $encryptDefault)
-                Text("MailPulse kjenner sertifikatene til \(CertificateBook.count) personer (fra signerte e-poster de har sendt deg).")
+                Text("SentIQ kjenner sertifikatene til \(CertificateBook.count) personer (fra signerte e-poster de har sendt deg).")
                     .font(.caption).foregroundColor(Theme.neutralText)
             } header: {
                 Text("Sending").font(.headline)

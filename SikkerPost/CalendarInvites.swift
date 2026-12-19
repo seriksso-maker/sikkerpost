@@ -202,7 +202,7 @@ struct CalendarInvite: Equatable {
             return f.string(from: Date())
         }()
         let cn = myName.replacingOccurrences(of: "\"", with: "")
-        var lines = ["BEGIN:VCALENDAR", "PRODID:-//Grotbekklia AS//MailPulse//NO", "VERSION:2.0", "METHOD:REPLY",
+        var lines = ["BEGIN:VCALENDAR", "PRODID:-//Grotbekklia AS//SentIQ//NO", "VERSION:2.0", "METHOD:REPLY",
                      "BEGIN:VEVENT", "UID:\(uid)", "DTSTAMP:\(stamp)", "SEQUENCE:\(sequence)"]
         for raw in [rawRecurrenceID, rawStart, rawEnd, rawOrganizer] where !raw.isEmpty { lines.append(raw) }
         lines.append("ATTENDEE;PARTSTAT=\(r.rawValue)" + (cn.isEmpty ? "" : ";CN=\"\(cn)\"") + ":mailto:\(me)")

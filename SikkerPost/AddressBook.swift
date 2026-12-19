@@ -53,7 +53,7 @@ final class AddressBook: ObservableObject {
 
     private static var fileURL: URL? {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        return dir.appendingPathComponent("MailPulse/contacts.json")
+        return dir.appendingPathComponent("MailPulse/contacts.json")  // intern mappe, beholdt fra MailPulse-tiden
     }
 
     private init() {
@@ -173,7 +173,7 @@ final class AddressBook: ObservableObject {
         default: granted = false
         }
         guard granted else {
-            macStatus = "MailPulse har ikke tilgang til Kontakter. Slå det på i Systeminnstillinger → Personvern og sikkerhet → Kontakter."
+            macStatus = "SentIQ har ikke tilgang til Kontakter. Slå det på i Systeminnstillinger → Personvern og sikkerhet → Kontakter."
             return
         }
         let found: [(String, String)] = await Task.detached(priority: .utility) {
@@ -230,7 +230,7 @@ final class AddressBook: ObservableObject {
         }
     }
 
-    private static let saveQueue = DispatchQueue(label: "MailPulse.addressbook.save", qos: .utility)
+    private static let saveQueue = DispatchQueue(label: "SentIQ.addressbook.save", qos: .utility)
 }
 
 extension MIME {
@@ -445,7 +445,7 @@ struct AddressBookSettings: View {
             if let s = book.macStatus {
                 Text(s).font(.caption).foregroundColor(Theme.neutralText).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Når du skriver i Til eller Kopi, foreslår MailPulse adresser du har sendt til, folk som har skrevet til deg, og (hvis du slår det på) kontaktene dine. Adressene lagres bare på denne Mac-en.")
+            Text("Når du skriver i Til eller Kopi, foreslår SentIQ adresser du har sendt til, folk som har skrevet til deg, og (hvis du slår det på) kontaktene dine. Adressene lagres bare på denne Mac-en.")
                 .font(.caption).foregroundColor(Theme.neutralText).fixedSize(horizontal: false, vertical: true)
             TextField("Søk i adresseboka", text: $filter).textFieldStyle(.roundedBorder)
             List {

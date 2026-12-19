@@ -1,0 +1,21 @@
+{
+  "name": "mailpulse-web",
+  "version": "1.2.0",
+  "description": "SentIQ Web – webmail basert på SentIQ for Mac",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "express": "^5.3.0",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.4",
+    "nodemailer": "^10.6.6"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

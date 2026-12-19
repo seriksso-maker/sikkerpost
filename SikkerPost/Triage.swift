@@ -361,6 +361,16 @@ enum Insights {
         return load().filter { $0.key >= cutoff }.values.reduce(0) { $0 + ($1[kind.rawValue] ?? 0) }
     }
 
+    /// Antall per dag de siste `days` dagene, eldste først.
+    static func perDay(_ kind: Kind, days: Int = 7) -> [(day: Date, count: Int)] {
+        let all = load()
+        let today = Calendar.current.startOfDay(for: Date())
+        return (0..<days).reversed().map { back in
+            let d = Calendar.current.date(byAdding: .day, value: -back, to: today) ?? today
+            return (d, all[dayKey(d)]?[kind.rawValue] ?? 0)
+        }
+    }
+
     /// Anslått tid spart i minutter (spam 10 s, regel 15 s, AI-utkast 2 min, påminnelse 30 s).
     static func minutesSaved(days: Int = 7) -> Int {
         let seconds = total(.spam, days: days) * 10 + total(.rules, days: days) * 15

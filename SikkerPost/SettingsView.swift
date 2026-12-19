@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// MailPulse → Innstillinger … (⌘,)
+/// SentIQ → Innstillinger … (⌘,)
 struct SettingsView: View {
     @EnvironmentObject var store: MailStore
     @AppStorage(Panels.folders) private var showFolders = true
@@ -18,26 +18,37 @@ struct SettingsView: View {
     @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
     @AppStorage(OverviewPanel.spamGaugeKey) private var showSpamGauge = true
 
+    @AppStorage(SettingsTab.key) private var tab = SettingsTab.general
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             general
                 .tabItem { Label("Generelt", systemImage: "gearshape") }
+                .tag(SettingsTab.general)
             AccountsSettings()
                 .tabItem { Label("Kontoer", systemImage: "person.crop.circle") }
+                .tag(SettingsTab.accounts)
             SignatureSettings()
                 .tabItem { Label("Signatur", systemImage: "signature") }
+                .tag(SettingsTab.signature)
             SendingSettings()
                 .tabItem { Label("Varsler og sending", systemImage: "bell") }
+                .tag(SettingsTab.sending)
             SpamSettings()
                 .tabItem { Label("Spam", systemImage: "xmark.bin") }
+                .tag(SettingsTab.spam)
             RulesSettings()
                 .tabItem { Label("Regler", systemImage: "arrow.triangle.branch") }
+                .tag(SettingsTab.rules)
             TemplateSettings()
                 .tabItem { Label("Maler", systemImage: "text.badge.plus") }
+                .tag(SettingsTab.templates)
             AddressBookSettings()
                 .tabItem { Label("Adressebok", systemImage: "person.2") }
+                .tag(SettingsTab.addressBook)
             EncryptionSettings()
                 .tabItem { Label("Kryptering", systemImage: "lock") }
+                .tag(SettingsTab.encryption)
         }
         .frame(width: 740)
     }
@@ -171,7 +182,7 @@ struct SendingSettings: View {
             Section {
                 Toggle("Varsle når det kommer ny e-post", isOn: $notify)
                     .onChange(of: notify) { on in if on { Notifier.requestPermission() } }
-                Text("MailPulse holder kontakten med serveren mens appen er åpen, og får beskjed med en gang ny e-post kommer. Varslene viser avsender og emne. Du kan styre dem videre i Systeminnstillinger → Varslinger.")
+                Text("SentIQ holder kontakten med serveren mens appen er åpen, og får beskjed med en gang ny e-post kommer. Varslene viser avsender og emne. Du kan styre dem videre i Systeminnstillinger → Varslinger.")
                     .font(.caption).foregroundColor(Theme.neutralText)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
@@ -193,7 +204,7 @@ struct SendingSettings: View {
                 Text("Sending").font(.headline)
             }
             Section {
-                Text("Planlagt e-post og utsatt e-post håndteres av MailPulse, så appen må være åpen på tidspunktet. Var den lukket, skjer det straks du åpner den igjen. Utsatt e-post ligger i mappen «Utsatt» på serveren imens.")
+                Text("Planlagt e-post og utsatt e-post håndteres av SentIQ, så appen må være åpen på tidspunktet. Var den lukket, skjer det straks du åpner den igjen. Utsatt e-post ligger i mappen «Utsatt» på serveren imens.")
                     .font(.caption).foregroundColor(Theme.neutralText)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {

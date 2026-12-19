@@ -44,7 +44,7 @@ jobs:
         env:
           P12: ${{ secrets.SMAIL_SIGNING_P12 }}
         run: |
-          # Samme sertifikat i hver versjon, så nøkkelringen kjenner igjen MailPulse etter oppdateringer
+          # Samme sertifikat i hver versjon, så nøkkelringen kjenner igjen SentIQ etter oppdateringer
           # og ikke spør om passordet hver gang. Uten hemmeligheten blir appen bare ad hoc-signert som før.
           if [ -z "$P12" ]; then echo "::warning::SMAIL_SIGNING_P12 mangler, bruker ad hoc-signering"; exit 0; fi
           KC="$RUNNER_TEMP/smail-signering.keychain-db"
@@ -57,8 +57,8 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" >/dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           ID=4F7976524E82DAC726180A56EB157D33C6C87570
-          APP=build/Build/Products/Release/MailPulse.app
-          HELPER="$APP/Contents/Helpers/MailPulseUpdater.app"
+          APP=build/Build/Products/Release/SentIQ.app
+          HELPER="$APP/Contents/Helpers/SentIQUpdater.app"
           for B in "$HELPER" "$APP"; do
             codesign --force --sign "$ID" --keychain "$KC" \
               --preserve-metadata=identifier,entitlements,flags,runtime "$B"
@@ -67,15 +67,15 @@ jobs:
           codesign -d -r- "$APP" 2>&1 | grep -q "certificate root = H\"4f7976524e82dac726180a56eb157d33c6c87570\"" || { echo "Ikke signert med fast sertifikat"; exit 1; }
       - name: Sjekk appen
         run: |
-          APP=build/Build/Products/Release/MailPulse.app
-          lipo -info "$APP/Contents/MacOS/MailPulse"
-          lipo -info "$APP/Contents/Helpers/MailPulseUpdater.app/Contents/MacOS/MailPulseUpdater"
+          APP=build/Build/Products/Release/SentIQ.app
+          lipo -info "$APP/Contents/MacOS/SentIQ"
+          lipo -info "$APP/Contents/Helpers/SentIQUpdater.app/Contents/MacOS/SentIQUpdater"
           plutil -p "$APP/Contents/Info.plist" | grep -i "CFBundleVersion\|CFBundleIdentifier\|CFBundleName"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP"
           # Må være svakt lenket, ellers starter ikke appen på macOS 12–15.
-          if otool -L "$APP/Contents/MacOS/MailPulse" | grep -q FoundationModels; then
-            otool -l "$APP/Contents/MacOS/MailPulse" | grep -A2 LC_LOAD_WEAK_DYLIB | grep -q FoundationModels \
+          if otool -L "$APP/Contents/MacOS/SentIQ" | grep -q FoundationModels; then
+            otool -l "$APP/Contents/MacOS/SentIQ" | grep -A2 LC_LOAD_WEAK_DYLIB | grep -q FoundationModels \
               || { echo "FoundationModels er ikke svakt lenket"; exit 1; }
             echo "FoundationModels er svakt lenket (OK)"
           fi
@@ -84,12 +84,24 @@ jobs:
       - name: Pakk appen
         run: |
           cd build/Build/Products/Release
-          ditto -c -k --keepParent MailPulse.app MailPulse.zip
+          ditto -c -k --keepParent SentIQ.app SentIQ-Mac.zip
+          # For eldre versjoner som oppdaterer seg selv: SENTIQ ser etter SENTIQ.zip med SENTIQ.app inni,
+          # MailPulse etter MailPulse.zip med MailPulse.app. Samme app, bare annet mappenavn.
+          # Etter oppdateringen tilbyr appen selv å gi seg nytt navn til SentIQ.app.
+          # (Hovedfilen heter SentIQ-Mac.zip så den ikke kolliderer med SENTIQ.zip, som bare skiller seg i store/små bokstaver.)
+          rm -rf legacy && mkdir legacy
+          for OLD in SENTIQ MailPulse; do
+            mkdir "legacy/$OLD"
+            ditto SentIQ.app "legacy/$OLD/$OLD.app"
+            codesign --verify --deep --strict "legacy/$OLD/$OLD.app"
+            (cd "legacy/$OLD" && ditto -c -k --keepParent "$OLD.app" "../../$OLD.zip")
+          done
+          unzip -l SENTIQ.zip | grep -q " SENTIQ.app/Contents/Info.plist" || { echo "SENTIQ.zip har feil mappenavn"; exit 1; }
           echo "${{ github.run_number }}" > versjon.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: MailPulse-app
-          path: build/Build/Products/Release/MailPulse.zip
+          name: SentIQ-app
+          path: build/Build/Products/Release/SentIQ-Mac.zip
       - name: Publiser som nedlasting (Release)
         if: github.event_name == 'push'
         env:
@@ -97,8 +109,8 @@ jobs:
         run: |
           cd build/Build/Products/Release
           gh release delete siste --yes --cleanup-tag || true
-          gh release create siste MailPulse.zip versjon.txt \
+          gh release create siste SentIQ-Mac.zip SENTIQ.zip MailPulse.zip versjon.txt \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease \
-            --title "MailPulse – siste versjon" \
-            --notes "Last ned MailPulse.zip, pakk ut og dra MailPulse.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel»."
+            --title "SentIQ – siste versjon" \
+            --notes "Last ned SentIQ-Mac.zip, pakk ut og dra SentIQ.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel». (SENTIQ.zip og MailPulse.zip er den samme appen, for eldre versjoner som oppdaterer seg selv.)"

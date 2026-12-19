@@ -191,7 +191,8 @@ extension NewMailWatcher {
         }
         let entries = spam.map { m, v in
             SpamLogEntry(accountEmail: account.email, junkPath: junk, messageID: m.messageID,
-                         from: m.from, subject: m.subject, reason: v.reason, date: Date())
+                         from: m.from, subject: m.subject, reason: v.reason, date: Date(),
+                         kind: v.kind, score: v.score)
         }
         store.spamWasMoved(entries, in: account)
         let moved = Set(spam.map { $0.0.uid })

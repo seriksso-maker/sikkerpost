@@ -1,0 +1,111 @@
+name: Android
+
+# Bygger SentIQ for Android (het før MailPulse). Kjører bare når noe under android/ endres,
+# og publiserer til sin egen utgivelse «android-siste» (Mac-utgivelsen «siste» røres ikke).
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signeringsnøkkel
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/mailpulse.jks"
+            echo "MAILPULSE_KEYSTORE=$RUNNER_TEMP/mailpulse.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Mangler ANDROID_KEYSTORE_B64. APK-en bygges, men publiseres ikke."
+          fi
+
+      - name: Bygg APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Gjør klar filer
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk SentIQ-Android.apk
+          # Samme app under gamle navn, for eldre versjoner som laster ned SENTIQ.apk eller MailPulse.apk.
+          # (Hovedfilen heter SentIQ-Android.apk så den ikke kolliderer med SENTIQ.apk.)
+          cp SentIQ-Android.apk SENTIQ.apk
+          cp SentIQ-Android.apk MailPulse.apk
+          echo "$GITHUB_RUN_NUMBER" > versjon.txt
+          ls -la SentIQ-Android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SentIQ-apk
+          path: android/SentIQ-Android.apk
+
+      - name: Publiser til «android-siste»
+        if: env.SIGNED == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="SentIQ for Android, bygg $GITHUB_RUN_NUMBER. Åpne denne siden på telefonen, trykk SentIQ-Android.apk og installer. (SENTIQ.apk og MailPulse.apk er den samme appen, for eldre versjoner.)"
+          if gh release view android-siste >/dev/null 2>&1; then
+            gh release upload android-siste SentIQ-Android.apk SENTIQ.apk MailPulse.apk --clobber
+            gh release upload android-siste versjon.txt --clobber
+            gh release edit android-siste --title "SentIQ for Android" --notes "$NOTES" --latest=false
+          else
+            gh release create android-siste SentIQ-Android.apk SENTIQ.apk MailPulse.apk versjon.txt --target "$GITHUB_SHA" \
+              --title "SentIQ for Android" --notes "$NOTES" --latest=false
+          fi
+
+  smoke:
+    # Starter appen i en Android-emulator og prøver innlogging (informasjon, stopper ikke utgivelsen).
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SentIQ-apk
+          path: android
+      - name: Slå på KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Røyktest i emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/ci/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skjermbilde
+          path: android/ci/skjerm.png
