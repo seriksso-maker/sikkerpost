@@ -1,6 +1,7 @@
 // SentIQ Web – server. Snakker IMAP/SMTP på vegne av nettleseren.
 import express from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Vault } from './lib/vault.js';
@@ -13,7 +14,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const SETUP_TOKEN = process.env.SETUP_TOKEN || '';
 const IDLE_MS = (Number(process.env.SESSION_IDLE_MINUTES) || 120) * 60 * 1000;
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 const vault = new Vault(DATA_DIR);
 const sessions = new Map(); // sid -> { key, accounts, mail, spam, last }
@@ -38,6 +39,14 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: '1h' }));
+// Hjelp og personvernerklæring (/hjelp.html, /personvern.html) er de samme sidene som i Mac- og Android-appen.
+// De er offentlige og krever ikke innlogging.
+for (const dir of [path.join(__dirname, '..', 'docs'), path.join(__dirname, 'docs')]) {
+  if (fs.existsSync(path.join(dir, 'hjelp.html'))) {
+    app.use(express.static(dir, { index: false, maxAge: '1h' }));
+    break;
+  }
+}
 app.use('/api', express.json({ limit: '30mb' }));
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');

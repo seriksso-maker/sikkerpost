@@ -114,6 +114,18 @@ struct SettingsView: View {
                 Text("Prioritet, utkast og handlinger lages på Mac-en. «Lag på nytt» i utkastet bruker Apple Intelligence eller Claude hvis det er valgt i AI-assistenten. Høyreklikk en e-post for å sette prioritet selv.")
                     .font(.caption).foregroundColor(Theme.neutralText)
             }
+
+            Section {
+                HStack(spacing: 12) {
+                    Button("SentIQ Hjelp") { HelpWindow.show(.help) }
+                    Button("Personvernerklæring") { HelpWindow.show(.privacy) }
+                }
+            } header: {
+                Text("Hjelp og personvern").font(.headline)
+            } footer: {
+                Text("SentIQ sender ingenting til oss. E-posten går rett mellom Mac-en og e-postleverandøren din.")
+                    .font(.caption).foregroundColor(Theme.neutralText)
+            }
         }
         .groupedFormIfAvailable()
         .padding(.vertical, 8)

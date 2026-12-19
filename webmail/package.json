@@ -1,6 +1,6 @@
 {
   "name": "mailpulse-web",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "SentIQ Web – webmail basert på SentIQ for Mac",
   "main": "server.js",
   "scripts": {

@@ -104,6 +104,21 @@ fun SettingsScreen(vm: MailViewModel) {
 
             Section("Om SentIQ")
             ListItem(
+                headlineContent = { Text("Hjelp") },
+                supportingContent = { Text("Slik bruker du SentIQ") },
+                modifier = Modifier.clickableItem { vm.push(Screen.Help("hjelp")) },
+            )
+            ListItem(
+                headlineContent = { Text("Personvernerklæring") },
+                supportingContent = { Text("SentIQ sender ingenting til oss. Alt lagres på telefonen.") },
+                modifier = Modifier.clickableItem { vm.push(Screen.Help("personvern")) },
+            )
+            ListItem(
+                headlineContent = { Text("Kontakt oss") },
+                supportingContent = { Text("steinar@eriksson.no") },
+                modifier = Modifier.clickableItem { openUrl(context, "mailto:steinar@eriksson.no?subject=SentIQ") },
+            )
+            ListItem(
                 headlineContent = { Text("Versjon ${BuildConfig.VERSION_NAME} (bygg ${BuildConfig.VERSION_CODE})") },
                 supportingContent = { Text("Utviklet av Grøtbekklia AS") },
             )

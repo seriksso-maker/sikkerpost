@@ -49,6 +49,7 @@ fun App(vm: MailViewModel) {
             Screen.Mailbox -> MailboxScreen(vm)
             Screen.Setup -> SetupScreen(vm)
             Screen.Settings -> SettingsScreen(vm)
+            is Screen.Help -> HelpScreen(vm, s.page)
             is Screen.Read -> ReadScreen(vm, s)
             is Screen.Compose -> ComposeScreen(vm, s.draft)
         }

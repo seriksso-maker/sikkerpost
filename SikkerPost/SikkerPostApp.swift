@@ -31,6 +31,15 @@ struct SikkerPostApp: App {
                 DesignMenuItems(withShortcuts: true)
                 Divider()
             }
+            CommandGroup(replacing: .help) {
+                Button("SentIQ Hjelp") { HelpWindow.show(.help) }
+                    .keyboardShortcut("?", modifiers: .command)
+                Button("Personvernerklæring") { HelpWindow.show(.privacy) }
+                Divider()
+                Button("Kontakt oss …") {
+                    if let url = URL(string: "mailto:steinar@eriksson.no?subject=SentIQ") { NSWorkspace.shared.open(url) }
+                }
+            }
             CommandMenu("Post") {
                 Toggle("Vis som samtaler", isOn: $store.threadsEnabled)
                 Toggle("Åpne e-post i eget vindu", isOn: $store.openInWindow)

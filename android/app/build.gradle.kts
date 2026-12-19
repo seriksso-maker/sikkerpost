@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "1.3.0"
+        versionName = "1.4.0"
     }
 
     signingConfigs {
@@ -51,6 +51,9 @@ android {
         compose = true
         buildConfig = true
     }
+    // Hjelp og personvernerklæring deles med Mac-appen og nettsiden (mappen docs i repoet).
+    sourceSets["main"].assets.srcDir("../../docs")
+
     packaging {
         resources {
             excludes += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/DEPENDENCIES")

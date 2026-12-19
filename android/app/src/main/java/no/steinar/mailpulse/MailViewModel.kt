@@ -23,6 +23,7 @@ sealed interface Screen {
     data object Mailbox : Screen
     data object Setup : Screen
     data object Settings : Screen
+    data class Help(val page: String) : Screen
     data class Read(val message: MessageSummary, val folder: String) : Screen
     data class Compose(val draft: Draft) : Screen
 }
