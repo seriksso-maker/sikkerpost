@@ -246,17 +246,8 @@ extension MailStore {
                 await client.logout()
                 throw error
             }
-            if account.email == self.account?.email {
-                await updateUnreadCounts(using: client)
-            } else {
-                var perFolder = otherUnreadCounts[account.email] ?? [:]
-                let paths = (folderCache[account.email] ?? [.inbox]).map(\.path)
-                for (path, n) in (try? await client.unseenCounts(paths)) ?? [:] { perFolder[path] = n }
-                otherUnreadCounts[account.email] = perFolder
-                let inbox = folderCache[account.email]?.first { $0.kind == .inbox }?.path ?? "INBOX"
-                if let n = perFolder[inbox] { otherInboxUnread[account.email] = n }
-            }
             await client.logout()
+            scheduleCountRefresh(for: account)
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -264,10 +255,35 @@ extension MailStore {
         }
     }
 
+    /// Antall uleste oppdateres litt etter handlingen (lest, flytt, slett), ikke før den regnes som ferdig.
+    /// Flere handlinger rett etter hverandre gir bare én oppdatering, og forbindelsen er ledig imens.
+    func scheduleCountRefresh(for account: Account) {
+        let email = account.email
+        countRefreshTasks[email]?.cancel()
+        countRefreshTasks[email] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.countRefreshTasks[email] = nil
+            guard let pw = try? Keychain.password(for: email),
+                  let client = try? await IMAPClient.connect(account: account, password: pw) else { return }
+            if email == self.account?.email {
+                await self.updateUnreadCounts(using: client)
+            } else {
+                var perFolder = self.otherUnreadCounts[email] ?? [:]
+                let paths = MailFolder.countable(self.folderCache[email] ?? [.inbox])
+                for (path, n) in (try? await client.unseenCounts(paths)) ?? [:] { perFolder[path] = n }
+                self.otherUnreadCounts[email] = perFolder
+                let inbox = self.folderCache[email]?.first { $0.kind == .inbox }?.path ?? "INBOX"
+                if let n = perFolder[inbox] { self.otherInboxUnread[email] = n }
+            }
+            await client.logout()
+        }
+    }
+
     /// Antall uleste i hver mappe. Feiler én mappe, hoppes den bare over.
     func updateUnreadCounts(using client: IMAPClient) async {
         // Alle mappene spørres på én gang (før: én og én, som tok lang tid med mange mapper).
-        guard let counts = try? await client.unseenCounts(folders.map(\.path)) else { return }
+        guard let counts = try? await client.unseenCounts(MailFolder.countable(folders)) else { return }
         unreadCounts = counts
         if let inbox = folders.first(where: { $0.kind == .inbox }), let n = counts[inbox.path] {
             inboxUnread = n

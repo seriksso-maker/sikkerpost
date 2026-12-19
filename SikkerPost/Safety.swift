@@ -14,7 +14,7 @@ enum AuthStatus {
     case pass, fail, none
 }
 
-struct SafetyAssessment {
+struct SafetyAssessment: Equatable {
     let level: TrustLevel
     let auth: AuthStatus
     /// Forklaringer i klartekst når e-posten er mistenkelig.

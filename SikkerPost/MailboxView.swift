@@ -757,7 +757,9 @@ struct MessageListPane: View {
 
     private var unreadInFolder: Int {
         if store.unified { return store.allInboxesUnread }
-        return store.selectedFolder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[store.selectedFolder.path] ?? 0)
+        if store.selectedFolder.kind == .inbox { return store.inboxUnread }
+        // Mapper som ikke telles på serveren (Sendt, Papirkurv, arkiv …): tell det som er lastet inn.
+        return store.unreadCounts[store.selectedFolder.path] ?? store.messages.lazy.filter { !$0.seen }.count
     }
 
     var body: some View {
@@ -811,6 +813,7 @@ struct MessageListPane: View {
                                            snoozedUntil: store.snoozedUntil(msg),
                                            priority: showPriority ? store.priority(of: msg) : nil,
                                            reminder: FollowUpStore.shared.item(for: msg.messageID)?.due)
+                                    .equatable()   // rader som ikke er endret, tegnes ikke på nytt
                                     .id(msg.uid)
                                     // Én trykk-handling som ser på klikktallet selv. Med to separate (count: 2 og 1)
                                     // venter SwiftUI på dobbeltklikk-tiden før et vanlig klikk virker, og lista føles treg.
@@ -855,6 +858,16 @@ struct MessageListPane: View {
             }
         }
         .background(Theme.canvas)
+    }
+}
+
+/// Raden tegnes bare på nytt når noe av det den viser er endret (ikke ved hver endring i appen).
+extension MessageRow: Equatable {
+    static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.message == b.message && a.assessment == b.assessment && a.showRecipient == b.showRecipient
+            && a.selected == b.selected && a.threadCount == b.threadCount && a.people == b.people
+            && a.accountTag == b.accountTag && a.snoozedUntil == b.snoozedUntil
+            && a.priority == b.priority && a.reminder == b.reminder
     }
 }
 

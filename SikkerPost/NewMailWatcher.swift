@@ -62,6 +62,9 @@ final class NewMailWatcher {
 
     private func run(_ account: Account) async {
         var delay: UInt64 = 10
+        // Vent litt ved oppstart, så innboksen du ser på hentes først (vakten lager egne forbindelser,
+        // leser Sendt-mappen og kan trene spamfilteret, og det konkurrerer om nettet).
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
         while !Task.isCancelled {
             do {
                 // Egen forbindelse (ikke fra bassenget), siden den står og venter på ny e-post hele tiden.

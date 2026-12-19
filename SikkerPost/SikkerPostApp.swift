@@ -83,8 +83,12 @@ struct RootView: View {
             }
         }
         .task {
-            // Kort oppstartsbilde: e-posten hentes i bakgrunnen imens, så appen er klar når bildet forsvinner.
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            // Kort oppstartsbilde: e-posten hentes i bakgrunnen imens. Det forsvinner så snart lista er klar
+            // (minst 0,5 s så det rekker å vises, høyst 1,1 s som før).
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            for _ in 0..<6 where store.account != nil && store.messages.isEmpty {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             withAnimation(.easeOut(duration: 0.25)) { showSplash = false }
         }
         .onAppear { AppDesign.applyAppearance(designRaw) }

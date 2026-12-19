@@ -18,24 +18,28 @@ actor IMAPPool {
     private struct Entry {
         let client: IMAPClient
         let since: Date
+        /// Mappen forbindelsen står i.
+        let mailbox: String?
     }
     private var idle: [String: [Entry]] = [:]
     private var sweeper: Task<Void, Never>?
 
-    /// Tar en ledig forbindelse (den sist brukte først), eller nil.
-    func take(_ key: String) -> IMAPClient? {
+    /// Tar en ledig forbindelse, eller nil. Helst en som allerede står i `mailbox`, ellers den sist brukte.
+    func take(_ key: String, mailbox: String? = nil) -> IMAPClient? {
         prune()
-        guard var list = idle[key], let entry = list.popLast() else { return nil }
+        guard var list = idle[key], !list.isEmpty else { return nil }
+        let index = mailbox.flatMap { m in list.lastIndex { $0.mailbox == m } } ?? (list.count - 1)
+        let entry = list.remove(at: index)
         idle[key] = list.isEmpty ? nil : list
         return entry.client
     }
 
     /// Legger en forbindelse tilbake. Er det fullt, kobles den eldste fra.
-    func put(_ client: IMAPClient, key: String) {
+    func put(_ client: IMAPClient, key: String, mailbox: String? = nil) {
         guard !client.isBroken else { return }
         var list = idle[key] ?? []
         guard !list.contains(where: { $0.client === client }) else { return }
-        list.append(Entry(client: client, since: Date()))
+        list.append(Entry(client: client, since: Date(), mailbox: mailbox))
         while list.count > maxPerAccount {
             let old = list.removeFirst().client
             Task { await old.reallyLogout() }
@@ -108,6 +112,13 @@ final class MessageCache {
 
     private var bodies: [String: MessageBody] = [:]
     private var order: [String] = []
+    /// Samlet størrelse i minnet. Før kunne 40 store e-poster med vedlegg bli flere hundre MB.
+    private var totalBytes = 0
+    private let maxTotalBytes = 48 * 1024 * 1024
+
+    private static func bytes(_ b: MessageBody) -> Int {
+        b.attachments.reduce(0) { $0 + $1.size } + (b.html?.utf8.count ?? 0) + (b.plainText?.utf8.count ?? 0)
+    }
 
     static func key(_ email: String, _ folder: String, _ uid: UInt32) -> String {
         "\(email.lowercased())|\(folder)|\(uid)"
@@ -126,10 +137,11 @@ final class MessageCache {
         guard body.attachments.reduce(0, { $0 + $1.size }) <= Self.maxBytes else { return }
         // Kryptert e-post holdes ikke dekryptert lenger enn nødvendig.
         guard body.security?.encrypted != true else { return }
-        if bodies[key] == nil { order.append(key) }
+        if let old = bodies[key] { totalBytes -= Self.bytes(old) } else { order.append(key) }
         bodies[key] = body
-        while order.count > maxCount {
-            bodies[order.removeFirst()] = nil
+        totalBytes += Self.bytes(body)
+        while order.count > maxCount || (totalBytes > maxTotalBytes && order.count > 1) {
+            if let old = bodies.removeValue(forKey: order.removeFirst()) { totalBytes -= Self.bytes(old) }
         }
     }
 
@@ -138,6 +150,7 @@ final class MessageCache {
         let prefix = email.lowercased() + "|"
         order.removeAll { $0.hasPrefix(prefix) }
         bodies = bodies.filter { !$0.key.hasPrefix(prefix) }
+        totalBytes = bodies.values.reduce(0) { $0 + Self.bytes($1) }
     }
 }
 
@@ -201,7 +214,7 @@ extension MailStore {
             }
             return cached
         }
-        let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email))
+        let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email), mailbox: path)
         let body = try await client.fetchMessage(uid: serverUID, mailbox: path)
         await client.logout()
         MessageCache.shared.put(body, for: key)
@@ -237,7 +250,7 @@ extension MailStore {
     }
 
     nonisolated static func prefetchBody(account: Account, password: String, path: String, serverUID: UInt32) async -> MessageBody? {
-        guard let client = try? await IMAPClient.connect(account: account, password: password) else { return nil }
+        guard let client = try? await IMAPClient.connect(account: account, password: password, mailbox: path) else { return nil }
         let body = try? await client.prefetchMessage(uid: serverUID, mailbox: path)
         await client.logout()
         return body
@@ -335,4 +348,17 @@ enum MessageAnalysis {
 final class DraftModel: ObservableObject {
     static let shared = DraftModel()
     @Published var draft = MailStore.OutgoingDraft()
+}
+
+// MARK: - Hvilke mapper som telles
+
+extension MailFolder {
+    /// Mappene vi spør serveren om antall uleste i. Sendt, Utkast, Papirkurv, Stjernemerket og
+    /// arkivet hoppes over: tallene der sier lite, og i Gmail er «Alle e-poster» og «Stjernemerket»
+    /// enorme mapper der hver STATUS tar lang tid. Det gjøres etter hver handling og hver henting.
+    static func countable(_ folders: [MailFolder]) -> [String] {
+        folders.filter { !uncounted.contains($0.kind) }.map(\.path)
+    }
+
+    private static let uncounted: Set<MailFolder.Kind> = [.sent, .drafts, .trash, .flagged, .archive]
 }

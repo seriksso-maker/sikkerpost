@@ -144,13 +144,25 @@ extension MailStore {
         guard let anchor = message(uid), let loc = location(of: uid) else { return }
         let acc = loc.0
         let local = conversation
+        // Nyhetsbrev og varsler uten samtale har ingen svar fra deg: ikke spør serveren.
+        if anchor.isBulk && local.count <= 1 { return }
         var extra: [MessageSummary] = []
         var extraFolder = ""
-        do {
-            let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email))
+        let gmThread = anchor.gmThreadID ?? local.compactMap(\.summary.gmThreadID).first
+        let threadKey = gmThread.map { "t\($0)" } ?? (anchor.messageID.isEmpty ? "u\(loc.1)|\(loc.2)" : anchor.messageID)
+        let cacheKey = acc.email.lowercased() + "|" + threadKey
+        if let hit = conversationExtras[cacheKey], Date().timeIntervalSince(hit.date) < 300 {
+            // Hentet for under fem minutter siden.
+            extra = hit.list
+            extraFolder = hit.folder
+        } else { do {
+            let gmailAll = gmThread != nil ? folder(.archive, for: acc) : nil
+            let sentFolder = folder(.sent, for: acc)
+            // Helst en forbindelse som allerede står i riktig mappe (en SELECT i «Alle e-poster» er treg).
+            let client = try await IMAPClient.connect(account: acc, password: try Keychain.password(for: acc.email),
+                                                      mailbox: gmailAll?.path ?? sentFolder?.path)
             defer { Task { await client.logout() } }
-            if let thread = anchor.gmThreadID ?? local.compactMap(\.summary.gmThreadID).first,
-               let all = folder(.archive, for: acc) {
+            if let thread = gmThread, let all = gmailAll {
                 extraFolder = all.path
                 let uids = try await client.searchGmailThread(thread, in: all.path)
                 extra = try await client.fetchSummaries(mailbox: all.path, uids: Array(uids.sorted().suffix(40)))
@@ -175,9 +187,11 @@ extension MailStore {
                     extra = try await client.fetchSummaries(mailbox: sent.path, uids: Array(found.sorted().suffix(30)))
                 }
             }
+            if conversationExtras.count > 200 { conversationExtras.removeAll() }
+            conversationExtras[cacheKey] = (Date(), extraFolder, extra)
         } catch {
             return
-        }
+        } }
         // Brukeren kan ha valgt en annen e-post imens.
         guard selectedUID == uid, !extra.isEmpty else { return }
         var items = conversation
@@ -325,7 +339,7 @@ extension MailStore {
             let all = listed ?? known
             let inbox = all.first { $0.kind == .inbox }?.path ?? "INBOX"
             let messages = try await client.fetchRecent(mailbox: inbox, count: 40)
-            let counts = (try? await client.unseenCounts((all.isEmpty ? [.inbox] : all).map(\.path))) ?? [:]
+            let counts = (try? await client.unseenCounts(MailFolder.countable(all.isEmpty ? [.inbox] : all))) ?? [:]
             await client.logout()
             return .success(UnifiedFetch(folders: listed, inbox: inbox, messages: messages, counts: counts))
         } catch {

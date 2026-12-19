@@ -15,6 +15,8 @@ extension MailStore {
 
     /// Legger en kopi av den sendte e-posten i Sendt-mappen. Feil her stopper ikke sendingen.
     func saveSentCopy(_ raw: String, account a: Account) async {
+        // Svaret ditt skal vises i samtalen neste gang den åpnes.
+        conversationExtras.removeAll()
         guard !Self.serverSavesSent(a) else { return }
         do {
             let client = try await IMAPClient.connect(account: a, password: try Keychain.password(for: a.email))
