@@ -56,7 +56,7 @@ actor IMAPClient {
             throw MailError.insecureServer("IMAP må bruke port 993 (kryptert).")
         }
         let conn = SecureConnection(host: account.imapHost, port: account.imapPort)
-        conn.startTLS()
+        try conn.startTLS()
         let host = account.imapHost.lowercased()
         let client = IMAPClient(conn: conn, isGmail: host.hasSuffix("gmail.com") || host.hasSuffix("googlemail.com"),
                                 poolKey: poolKey)
@@ -753,7 +753,9 @@ actor IMAPClient {
     private static func literalSize(_ line: String) -> Int? {
         guard line.hasSuffix("}"), let open = line.lastIndex(of: "{") else { return nil }
         let inner = line[line.index(after: open)..<line.index(before: line.endIndex)]
-        return Int(inner)
+        // En ondsinnet server kan sende {-1} eller et enormt tall. Da stopper vi i stedet for å krasje.
+        guard let n = Int(inner), n >= 0, n <= 100 * 1024 * 1024 else { return nil }
+        return n
     }
 
     private static func number(after key: String, in text: String) -> UInt32? {

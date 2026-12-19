@@ -209,6 +209,10 @@ fun ReadScreen(vm: MailViewModel, screen: Screen.Read) {
                     Text("Lenken går til:")
                     Spacer(Modifier.height(6.dp))
                     Text(uri.host ?: uri.toString(), fontWeight = FontWeight.Bold)
+                    linkWarnings(uri).forEach { w ->
+                        Spacer(Modifier.height(6.dp))
+                        Text("⚠️ $w", color = androidx.compose.ui.graphics.Color(0xFFB42318), style = Typo.bodySmall)
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(uri.toString(), style = Typo.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
@@ -311,7 +315,8 @@ private fun AttachmentChip(a: Attachment, onOpen: () -> Unit, onSave: () -> Unit
     }
 }
 
-private val dangerous = setOf("apk", "exe", "bat", "cmd", "js", "vbs", "jar", "scr", "msi", "ps1", "sh")
+private val dangerous = setOf("apk", "xapk", "apks", "apkm", "aab", "dex", "exe", "bat", "cmd", "com", "js", "vbs", "jar",
+    "scr", "msi", "ps1", "sh", "hta", "lnk", "html", "htm", "shtml", "xhtml", "mht", "mhtml", "svg")
 
 private fun openAttachment(context: android.content.Context, a: Attachment) {
     val ext = a.name.substringAfterLast('.', "").lowercase()
@@ -395,4 +400,18 @@ fun SafeHtml(html: String, allowImages: Boolean, onLink: (Uri) -> Unit, modifier
             }
         },
     )
+}
+
+/** Kjennetegn på lenker som ofte brukes i svindel (phishing). */
+fun linkWarnings(uri: Uri): List<String> {
+    val w = mutableListOf<String>()
+    if (uri.scheme == "http") w += "Lenken er ikke kryptert (http)."
+    if (uri.userInfo != null) w += "Adressen inneholder «@». Alt før @ er pynt, du havner egentlig på ${uri.host}."
+    val host = (uri.host ?: "").lowercase()
+    if (host.split('.').any { it.startsWith("xn--") } || host.any { it.code > 127 })
+        w += "Nettstedsnavnet har spesielle bokstaver som kan ligne på et kjent navn."
+    if (host.matches(Regex("[0-9.]+")) || host.contains(':')) w += "Lenken går til en IP-adresse (bare tall), ikke et vanlig nettstedsnavn."
+    if (host in setOf("bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "rb.gy"))
+        w += "Dette er en forkortet lenke. Du ser ikke hvor den egentlig ender."
+    return w
 }

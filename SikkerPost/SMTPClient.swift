@@ -111,7 +111,7 @@ enum SMTPClient {
 
         let conn = SecureConnection(host: account.smtpHost, port: account.smtpPort)
         defer { conn.close() }
-        if account.smtpPort == 465 { conn.startTLS() }
+        if account.smtpPort == 465 { try conn.startTLS() }
 
         try await expect(conn, 220)
         // Vi sender ikke Macens navn eller IP til serveren (personvern).
@@ -122,7 +122,7 @@ enum SMTPClient {
                 throw MailError.insecureServer("Serveren tilbyr ikke kryptering (STARTTLS).")
             }
             _ = try await command(conn, "STARTTLS", expect: 220)
-            conn.startTLS()
+            try conn.startTLS()
             caps = try await command(conn, "EHLO [127.0.0.1]", expect: 250)
         }
 
@@ -175,8 +175,8 @@ enum SMTPClient {
         var h: [String] = []
         let name = sanitizeHeader(account.displayName)
         h.append("From: " + (name.isEmpty ? "<\(account.email)>" : "\(encodeHeader(name, quoteIfASCII: true)) <\(account.email)>"))
-        h.append("To: " + m.to.joined(separator: ", "))
-        if !m.cc.isEmpty { h.append("Cc: " + m.cc.joined(separator: ", ")) }
+        h.append("To: " + sanitizeHeader(m.to.joined(separator: ", ")))
+        if !m.cc.isEmpty { h.append("Cc: " + sanitizeHeader(m.cc.joined(separator: ", "))) }
         h.append("Subject: " + encodeHeader(sanitizeHeader(m.subject)))
         h.append("Date: " + df.string(from: Date()))
         h.append("Message-ID: " + (m.messageID.map(sanitizeHeader) ?? newMessageID(for: account)))

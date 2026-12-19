@@ -36,11 +36,15 @@ enum AttachmentOpener {
 
     /// Filtyper som kan kjøre kode på Mac-en.
     static func isRisky(_ a: Attachment) -> Bool {
-        let ext = (a.filename as NSString).pathExtension.lowercased()
-        let risky: Set<String> = ["app", "pkg", "mpkg", "dmg", "command", "tool", "sh", "zsh", "bash", "csh",
-                                  "py", "pl", "rb", "scpt", "scptd", "applescript", "workflow", "action",
-                                  "terminal", "jar", "exe", "msi", "bat", "cmd", "vbs", "js", "jse", "wsf",
-                                  "docm", "xlsm", "pptm", "webloc", "inetloc", "fileloc", "iso", "img"]
+        let ext = (AttachmentSaver.safeFilename(a.filename) as NSString).pathExtension.lowercased()
+        let risky: Set<String> = ["app", "pkg", "mpkg", "dmg", "command", "tool", "sh", "zsh", "bash", "csh", "ksh", "fish",
+                                  "py", "pl", "rb", "php", "scpt", "scptd", "applescript", "workflow", "wflow", "action",
+                                  "terminal", "jar", "exe", "msi", "bat", "cmd", "com", "scr", "pif", "vbs", "vbe", "js", "jse",
+                                  "wsf", "ps1", "hta", "lnk", "reg", "url", "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "ppam",
+                                  "webloc", "inetloc", "fileloc", "iso", "img", "mobileconfig", "plugin", "kext", "prefpane",
+                                  "saver", "osax", "appex", "shortcut", "dylib", "bundle", "service", "qlgenerator", "mdimporter",
+                                  // Nettsider åpnes i nettleseren og er en vanlig måte å lage falske innloggingssider på.
+                                  "html", "htm", "shtml", "xhtml", "xht", "mht", "mhtml", "svg"]
         if risky.contains(ext) { return true }
         if let t = UTType(filenameExtension: ext),
            t.conforms(to: .executable) || t.conforms(to: .application) || t.conforms(to: .script) {
@@ -53,8 +57,8 @@ enum AttachmentOpener {
         if isRisky(a) {
             let alert = NSAlert()
             alert.alertStyle = .critical
-            alert.messageText = "«\(a.filename)» kan være et program eller skript"
-            alert.informativeText = "Slike filer kan gjøre skade på Mac-en. Åpne den bare hvis du venter filen og stoler helt på avsenderen."
+            alert.messageText = "«\(AttachmentSaver.safeFilename(a.filename))» kan være farlig"
+            alert.informativeText = "Programmer, skript, installasjonsprofiler og nettsider i vedlegg brukes ofte til å angripe Mac-en eller lure deg til å skrive inn passord. Åpne den bare hvis du venter filen og stoler helt på avsenderen."
             alert.addButton(withTitle: "Avbryt")
             alert.addButton(withTitle: "Åpne likevel")
             guard alert.runModal() == .alertSecondButtonReturn else { return }

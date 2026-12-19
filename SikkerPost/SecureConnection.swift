@@ -46,7 +46,15 @@ final class SecureConnection {
     }
 
     /// Start TLS (brukes rett etter tilkobling for port 993/465, eller etter STARTTLS for port 587).
-    func startTLS() {
+    /// Har serveren (eller noen på veien) sendt mer ukryptert data enn svaret på STARTTLS, avbrytes det:
+    /// slike byte kunne ellers blitt lest som om de kom over den krypterte forbindelsen («STARTTLS-injeksjon»).
+    func startTLS() throws {
+        guard head == buffer.count else {
+            broken = true
+            throw MailError.insecureServer("Serveren sendte ukryptert data før krypteringen startet.")
+        }
+        buffer.removeAll(keepingCapacity: true)
+        head = 0
         task.startSecureConnection()
         isEncrypted = true
     }

@@ -78,6 +78,7 @@ struct SafeHTMLView: NSViewRepresentable {
         let doc = """
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
         <meta name="referrer" content="no-referrer">
+        <meta http-equiv="x-dns-prefetch-control" content="off">
         <style>body{font:13px -apple-system,sans-serif;margin:16px;word-wrap:break-word}
         @media (prefers-color-scheme: dark){body{background:#1e1e1e;color:#ddd}a{color:#6cb4ff}}</style>
         \(html)
@@ -120,8 +121,16 @@ struct SafeHTMLView: NSViewRepresentable {
             guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { return }
             let alert = NSAlert()
             alert.messageText = "Åpne lenke?"
-            var info = "Lenken går egentlig til:\n\n\(url.absoluteString)"
-            if scheme == "http" { info += "\n\n⚠️ Denne lenken er ikke kryptert (http)." }
+            var info = ""
+            if let host = url.host, !host.isEmpty, scheme != "mailto" {
+                info += "Nettstedet er: \(host)\n\n"
+            }
+            info += "Hele adressen:\n\(url.absoluteString)"
+            let warnings = LinkCheck.warnings(for: url)
+            if !warnings.isEmpty {
+                alert.alertStyle = .critical
+                info += "\n\n" + warnings.map { "⚠️ " + $0 }.joined(separator: "\n")
+            }
             info += "\n\nSjekk at adressen er den du forventer før du åpner den."
             alert.informativeText = info
             alert.addButton(withTitle: "Avbryt")
@@ -130,6 +139,34 @@ struct SafeHTMLView: NSViewRepresentable {
                 NSWorkspace.shared.open(url)
             }
         }
+    }
+}
+
+/// Kjennetegn på lenker som ofte brukes i svindel (phishing).
+enum LinkCheck {
+    static func warnings(for url: URL) -> [String] {
+        var w: [String] = []
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "http" { w.append("Lenken er ikke kryptert (http).") }
+        guard scheme == "http" || scheme == "https" else { return w }
+        if url.user != nil || url.password != nil {
+            w.append("Adressen inneholder «@». Alt før @ er pynt, du havner egentlig på \(url.host ?? "et annet nettsted").")
+        }
+        let host = (url.host ?? "").lowercased()
+        if host.split(separator: ".").contains(where: { $0.hasPrefix("xn--") }) || host.unicodeScalars.contains(where: { !$0.isASCII }) {
+            w.append("Nettstedsnavnet har spesielle bokstaver som kan ligne på et kjent navn (f.eks. «раypal» med kyrillisk a).")
+        }
+        if host.range(of: "^[0-9.]+$", options: .regularExpression) != nil || host.contains(":") {
+            w.append("Lenken går til en IP-adresse (bare tall), ikke et vanlig nettstedsnavn.")
+        }
+        if let port = url.port, ![80, 443].contains(port) {
+            w.append("Lenken bruker en uvanlig port (\(port)).")
+        }
+        let shorteners: Set<String> = ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "rb.gy"]
+        if shorteners.contains(host) {
+            w.append("Dette er en forkortet lenke. Du ser ikke hvor den egentlig ender.")
+        }
+        return w
     }
 }
 

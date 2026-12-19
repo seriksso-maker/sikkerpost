@@ -13,7 +13,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const SETUP_TOKEN = process.env.SETUP_TOKEN || '';
 const IDLE_MS = (Number(process.env.SESSION_IDLE_MINUTES) || 120) * 60 * 1000;
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 const vault = new Vault(DATA_DIR);
 const sessions = new Map(); // sid -> { key, accounts, mail, spam, last }
@@ -77,16 +77,22 @@ const auth = (req, res, next) => {
   req.s = s; next();
 };
 
-// Bremser gjetting av passord
+// Bremser gjetting av passord: per IP-adresse, og i tillegg samlet for alle adresser
+// (ellers kan en angriper med mange IP-adresser gjette fritt).
 const attempts = new Map();
+const globalFails = [];
 function throttled(ip) {
   const a = attempts.get(ip) || { n: 0, until: 0 };
-  return a.until > Date.now();
+  const now = Date.now();
+  while (globalFails.length && now - globalFails[0] > 15 * 60_000) globalFails.shift();
+  return a.until > now || globalFails.length >= 30;
 }
 function failed(ip) {
   const a = attempts.get(ip) || { n: 0, until: 0 };
   a.n++; if (a.n >= 5) { a.until = Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** (a.n - 5)); }
   attempts.set(ip, a);
+  globalFails.push(Date.now());
+  if (attempts.size > 10_000) attempts.clear();   // vern mot at tabellen fylles opp
 }
 
 function newSession(req, res, key) {

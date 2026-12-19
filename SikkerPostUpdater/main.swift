@@ -6,7 +6,7 @@ import Foundation
 // Et lite hjelpeprogram som ligger inne i SentIQ.app. SentIQ kjører i Apples sandkasse
 // og får ikke lov til å bytte ut seg selv, så denne lille appen gjør det:
 //   1. Laster ned siste versjon fra GitHub (kun HTTPS, fast adresse).
-//   2. Sjekker at det virkelig er SentIQ og at signaturen er hel.
+//   2. Sjekker at det virkelig er SentIQ, at signaturen er hel og at den er laget med SentIQ sitt eget sertifikat.
 //   3. Venter til SentIQ er lukket, bytter ut appen og starter den igjen.
 //
 // Bruk: SentIQUpdater <sti til appen> <prosess-id til appen> [--gi-nytt-navn]
@@ -20,6 +20,9 @@ import Foundation
 let downloadURL = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/download/siste/SentIQ-Mac.zip")!
 let releasePage = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/tag/siste")!
 let expectedBundleID = "no.steinar.sikkerpost"
+/// Den nye versjonen må være signert med SentIQ sitt faste sertifikat (SHA-1 4F79…5570), ikke bare «en eller annen»
+/// gyldig signatur. Ellers kunne den som fikk lurt inn en falsk fil på nedlastingssiden, signert den selv.
+let requiredSignature = "identifier \"no.steinar.sikkerpost\" and certificate root = H\"4f7976524e82dac726180a56eb157d33c6c87570\""
 let oldAppNames = ["SENTIQ.app", "MailPulse.app", "SMail.app", "SikkerPost.app"]
 
 struct UpdateError: LocalizedError {
@@ -116,7 +119,7 @@ final class Updater: NSObject, NSApplicationDelegate {
                 throw UpdateError(message: "Filen som ble lastet ned, er ikke SentIQ. Oppdateringen ble stoppet.")
             }
             do {
-                try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
+                try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=" + requiredSignature, newApp.path])
             } catch {
                 throw UpdateError(message: "Den nye versjonen er skadet eller endret. Oppdateringen ble stoppet.")
             }
