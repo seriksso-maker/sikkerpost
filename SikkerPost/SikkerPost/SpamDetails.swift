@@ -62,19 +62,23 @@ enum SpamStats {
     /// Antall per grunn de siste `days` dagene, flest først.
     static func reasons(days: Int = 7) -> [(reason: SpamReason, count: Int)] {
         let s = sums(days: days)
-        return SpamReason.allCases
-            .map { ($0, s["r." + $0.rawValue] ?? 0) }
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 > $1.1 }
+        var list: [(reason: SpamReason, count: Int)] = []
+        for r in SpamReason.allCases {
+            let n = s["r." + r.rawValue] ?? 0
+            if n > 0 { list.append((r, n)) }
+        }
+        list.sort { a, b in a.count > b.count }
+        return list
     }
 
     /// Avsenderdomenene med mest spam de siste `days` dagene.
     static func topDomains(days: Int = 7, limit: Int = 5) -> [(domain: String, count: Int)] {
-        sums(days: days)
-            .compactMap { $0.key.hasPrefix("d.") ? (String($0.key.dropFirst(2)), $0.value) : nil }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
-            .prefix(limit)
-            .map { $0 }
+        var list: [(domain: String, count: Int)] = []
+        for (key, n) in sums(days: days) where key.hasPrefix("d.") {
+            list.append((String(key.dropFirst(2)), n))
+        }
+        list.sort { a, b in a.count != b.count ? a.count > b.count : a.domain < b.domain }
+        return Array(list.prefix(limit))
     }
 }
 
