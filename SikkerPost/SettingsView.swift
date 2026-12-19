@@ -18,26 +18,37 @@ struct SettingsView: View {
     @AppStorage(OverviewPanel.confidenceKey) private var showConfidence = true
     @AppStorage(OverviewPanel.spamGaugeKey) private var showSpamGauge = true
 
+    @AppStorage(SettingsTab.key) private var tab = SettingsTab.general
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             general
                 .tabItem { Label("Generelt", systemImage: "gearshape") }
+                .tag(SettingsTab.general)
             AccountsSettings()
                 .tabItem { Label("Kontoer", systemImage: "person.crop.circle") }
+                .tag(SettingsTab.accounts)
             SignatureSettings()
                 .tabItem { Label("Signatur", systemImage: "signature") }
+                .tag(SettingsTab.signature)
             SendingSettings()
                 .tabItem { Label("Varsler og sending", systemImage: "bell") }
+                .tag(SettingsTab.sending)
             SpamSettings()
                 .tabItem { Label("Spam", systemImage: "xmark.bin") }
+                .tag(SettingsTab.spam)
             RulesSettings()
                 .tabItem { Label("Regler", systemImage: "arrow.triangle.branch") }
+                .tag(SettingsTab.rules)
             TemplateSettings()
                 .tabItem { Label("Maler", systemImage: "text.badge.plus") }
+                .tag(SettingsTab.templates)
             AddressBookSettings()
                 .tabItem { Label("Adressebok", systemImage: "person.2") }
+                .tag(SettingsTab.addressBook)
             EncryptionSettings()
                 .tabItem { Label("Kryptering", systemImage: "lock") }
+                .tag(SettingsTab.encryption)
         }
         .frame(width: 740)
     }

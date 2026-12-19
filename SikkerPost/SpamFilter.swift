@@ -8,6 +8,30 @@ struct SpamVerdict {
     /// 0–1, hvor sikker filteret er på at det er spam.
     let score: Double
     let reason: String
+    var kind: SpamReason = .none
+}
+
+/// Hovedgrunnen til at en e-post ble regnet som spam (brukes i spamdetaljene).
+enum SpamReason: String, CaseIterable {
+    case learned, blocked, forged, server, none
+    var title: String {
+        switch self {
+        case .learned: return "Ligner spam du har merket"
+        case .blocked: return "Avsender du har blokkert"
+        case .forged: return "Forfalsket avsender"
+        case .server: return "Merket av e-postserveren"
+        case .none: return "Annet"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .learned: return "brain"
+        case .blocked: return "hand.raised"
+        case .forged: return "exclamationmark.shield"
+        case .server: return "server.rack"
+        case .none: return "questionmark.circle"
+        }
+    }
 }
 
 /// En e-post som spamfilteret flyttet til søppelpost. Holdes bare i minnet (vises i Innstillinger → Spam).
@@ -20,6 +44,9 @@ struct SpamLogEntry: Identifiable, Equatable {
     let subject: String
     let reason: String
     let date: Date
+    var kind: SpamReason = .none
+    /// 0–1, hvor sikker filteret var.
+    var score: Double = 0
 }
 
 /// Et lokalt, selvlærende spamfilter (Bayes-filter, samme prinsipp som i SpamAssassin og Thunderbird).
@@ -113,7 +140,7 @@ final class SpamFilter: ObservableObject {
             return SpamVerdict(isSpam: false, score: 0, reason: "Du har sagt at e-post fra avsenderen ikke er spam.")
         }
         if blockedSenders.contains(address) {
-            return SpamVerdict(isSpam: true, score: 1, reason: "Du har merket e-post fra \(address) som spam før.")
+            return SpamVerdict(isSpam: true, score: 1, reason: "Du har merket e-post fra \(address) som spam før.", kind: .blocked)
         }
 
         let safety = Safety.assess(from: m.from, replyTo: m.replyTo, subject: m.subject, authResults: m.authResults,
@@ -123,20 +150,21 @@ final class SpamFilter: ObservableObject {
 
         if let score, score >= threshold {
             return SpamVerdict(isSpam: true, score: score,
-                               reason: "Ligner e-post du har merket som spam (\(Int((score * 100).rounded())) % sikker).")
+                               reason: "Ligner e-post du har merket som spam (\(Int((score * 100).rounded())) % sikker).",
+                               kind: .learned)
         }
         // Forfalsket avsender og flere faresignaler: spam selv om filteret ikke har lært nok ennå.
         if safety.auth == .fail {
             let warnings = safety.reasons.count - (safety.reasons.last?.hasPrefix("Du har ikke sendt") == true ? 1 : 0)
             if warnings >= 2 || (score ?? 0.5) >= 0.6 || (m.serverSaysSpam && strength != .careful) {
                 return SpamVerdict(isSpam: true, score: max(score ?? 0, 0.9),
-                                   reason: "Avsenderen ser forfalsket ut: " + (safety.reasons.first ?? ""))
+                                   reason: "Avsenderen ser forfalsket ut: " + (safety.reasons.first ?? ""), kind: .forged)
             }
         }
         // E-postserveren har selv merket den som spam (gjelder ikke Gmail, som flytter selv).
         if m.serverSaysSpam && strength != .careful && (score ?? 0.5) >= 0.4 {
             return SpamVerdict(isSpam: true, score: max(score ?? 0, 0.8),
-                               reason: "E-postserveren har merket den som spam.")
+                               reason: "E-postserveren har merket den som spam.", kind: .server)
         }
         return SpamVerdict(isSpam: false, score: score ?? 0, reason: "")
     }
@@ -408,6 +436,7 @@ extension MailStore {
     func spamWasMoved(_ entries: [SpamLogEntry], in a: Account) {
         guard !entries.isEmpty else { return }
         Insights.bump(.spam, by: entries.count)
+        SpamStats.record(entries)
         let filter = SpamFilter.shared
         filter.log.insert(contentsOf: entries, at: 0)
         if filter.log.count > 100 { filter.log.removeLast(filter.log.count - 100) }

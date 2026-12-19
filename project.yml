@@ -21,7 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.steinar.sikkerpost
         PRODUCT_NAME: SENTIQ
-        MARKETING_VERSION: "1.36.0"
+        MARKETING_VERSION: "1.37.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
