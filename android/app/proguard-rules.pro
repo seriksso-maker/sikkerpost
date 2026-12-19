@@ -1,0 +1,17 @@
+# JavaMail finner protokoller og datahåndterere via navn, så de må beholdes.
+-keep class com.sun.mail.** { *; }
+-keep class javax.mail.** { *; }
+-keep class javax.activation.** { *; }
+-keep class com.sun.activation.** { *; }
+-keep class myjava.awt.datatransfer.** { *; }
+-keep class org.apache.harmony.** { *; }
+-dontwarn java.awt.**
+-dontwarn java.beans.**
+-dontwarn javax.naming.**
+-dontwarn javax.security.sasl.**
+-dontwarn javax.security.auth.**
+-dontwarn com.sun.mail.**
+-dontwarn javax.activation.**
+-dontwarn myjava.awt.datatransfer.**
+-dontwarn org.apache.harmony.**
+-ignorewarnings

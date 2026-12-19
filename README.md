@@ -36,3 +36,8 @@ Lokalt: `brew install xcodegen && xcodegen`, √•pne `SikkerPost.xcodeproj` og kj√
 | `SafeHTMLView.swift`, `Safety.swift` | Trygg visning av HTML og vurdering av avsendere |
 | `UpdateChecker.swift`, `SikkerPostUpdater/` | Oppdatering (hjelpeprogram, siden appen er i sandkassen) |
 | `*View.swift`, `*Views.swift` | Skjermbildene |
+
+## Android og webmail
+
+- [`android/`](android/): SENTIQ for Android. Se [android/README.md](android/README.md).
+- [`webmail/`](webmail/): SENTIQ Web, en webmail-versjon av appen. Se [webmail/README.md](webmail/README.md).
