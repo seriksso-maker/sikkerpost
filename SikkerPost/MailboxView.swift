@@ -852,9 +852,8 @@ struct MessageListPane: View {
     @EnvironmentObject var store: MailStore
     @AppStorage(Triage.badgesKey) private var showPriority = true
     @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
-    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
-    /// «SentIQ» med ikonrad: søkefeltet ligger på øverste linje i stedet for over lista.
-    private var searchOnTop: Bool { showIconRow && AppDesign.from(designRaw).navySidebar }
+    /// Med ikonrad ligger søkefeltet på øverste linje i stedet for over lista.
+    private var searchOnTop: Bool { showIconRow }
 
     private var unreadInFolder: Int {
         if store.unified { return store.allInboxesUnread }

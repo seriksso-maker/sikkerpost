@@ -177,13 +177,11 @@ struct IconRow: View {
             }
             IconRowSeparator(style: style)
             IconRowItem(title: "AI", icon: "sparkles", color: c(Theme.mint), style: style) { store.showAssistant = true }
-            if AppDesign.from(designRaw).navySidebar {
-                // «SentIQ»: søkefeltet ligger på øverste linje (ikke over lista).
-                Spacer(minLength: 8)
-                ListSearchField(tall: true)
-                    .frame(minWidth: 160, idealWidth: 300, maxWidth: 380)
-                SearchFilterButton()
-            }
+            // Søkefeltet ligger på øverste linje (ikke over lista) når ikonraden vises.
+            Spacer(minLength: 8)
+            ListSearchField(tall: true)
+                .frame(minWidth: 160, idealWidth: 300, maxWidth: 380)
+            SearchFilterButton()
             Spacer(minLength: 8)
             if store.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
             WindowPanelButtons()
@@ -200,7 +198,7 @@ private struct IconRowSeparator: View {
     let style: AppDesign.IconStyle
     var body: some View {
         Rectangle().fill(Theme.line)
-            .frame(width: 1, height: style == .labelsBelow ? 30 : 20)
+            .frame(width: 1, height: style == .labelsBelow ? 26 : 18)
             .padding(.horizontal, 5)
     }
 }
@@ -234,22 +232,22 @@ struct IconRowItem: View {
         switch style {
         case .labelsBelow:
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 16)).foregroundColor(tint).frame(height: 18)
-                Text(title).font(.system(size: 10.5)).foregroundColor(text).lineLimit(1)
+                Image(systemName: icon).font(.system(size: 13.5)).foregroundColor(tint).frame(height: 15)
+                Text(title).font(.system(size: 9.5)).foregroundColor(text).lineLimit(1)
             }
-            .frame(minWidth: 56)
-            .padding(.horizontal, 4).padding(.vertical, 4)
+            .frame(minWidth: 48)
+            .padding(.horizontal, 3).padding(.vertical, 3)
         case .labelsBeside:
-            // «SentIQ» har litt mindre ikoner og tekst, så søkefeltet får plass på samme linje.
-            let small = AppDesign.current.navySidebar
+            // Litt mindre ikoner og tekst, så søkefeltet får plass på samme linje.
+            let small = true
             HStack(spacing: small ? 4 : 5) {
                 Image(systemName: icon).font(.system(size: small ? 11 : 13)).foregroundColor(tint)
                 Text(title).font(.system(size: small ? 11 : 12)).foregroundColor(text).lineLimit(1)
             }
             .padding(.horizontal, small ? 5 : 7).frame(height: small ? 24 : 28)
         case .iconsOnly:
-            Image(systemName: icon).font(.system(size: 15)).foregroundColor(tint)
-                .frame(width: 34, height: 30)
+            Image(systemName: icon).font(.system(size: 13)).foregroundColor(tint)
+                .frame(width: 30, height: 26)
         }
     }
 }
