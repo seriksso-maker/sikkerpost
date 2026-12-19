@@ -216,7 +216,7 @@ struct ScheduledListView: View {
                     }
                 }
             }
-            Text("Planlagt e-post ligger i Utkast på serveren til den sendes. MailPulse må være åpen på tidspunktet; var den lukket, sendes e-posten straks du åpner appen igjen.")
+            Text("Planlagt e-post ligger i Utkast på serveren til den sendes. SENTIQ må være åpen på tidspunktet; var den lukket, sendes e-posten straks du åpner appen igjen.")
                 .font(.system(size: 11.5))
                 .foregroundColor(Theme.neutralText)
                 .fixedSize(horizontal: false, vertical: true)

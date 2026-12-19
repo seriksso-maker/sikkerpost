@@ -94,14 +94,24 @@ struct RootView: View {
         .onAppear { AppDesign.applyAppearance(designRaw) }
         .onChange(of: designRaw) { AppDesign.applyAppearance($0) }
         .task {
+            updater.checkRename()
             await updater.check(manual: false)
         }
-        .alert("Ny versjon av MailPulse", isPresented: $updater.showUpdatePrompt) {
+        .alert("Ny versjon av SENTIQ", isPresented: $updater.showUpdatePrompt) {
             Button("Oppdater nå") { updater.installUpdate() }
             Button("Senere", role: .cancel) {}
         } message: {
-            Text("En ny versjon er klar. MailPulse lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
+            Text("En ny versjon er klar. SENTIQ lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
         }
+        .overlay(
+            Color.clear.alert("MailPulse heter nå SENTIQ", isPresented: $updater.showRenamePrompt) {
+                Button("Start på nytt nå") { updater.finishRename() }
+                Button("Senere", role: .cancel) {}
+            } message: {
+                Text("For å fullføre navnebyttet må appen startes på nytt én gang. Det tar noen sekunder, og kontoene, innstillingene og passordene dine beholdes.")
+            }
+            .allowsHitTesting(false)
+        )
         .background(
             Color.clear.alert("Oppdatering", isPresented: Binding(
                 get: { updater.message != nil },

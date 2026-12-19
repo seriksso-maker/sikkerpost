@@ -1,6 +1,6 @@
-# MailPulse – en sikker e-postapp for Mac
+# SENTIQ – en sikker e-postapp for Mac
 
-Last ned siste versjon som `MailPulse.zip` fra [nedlastingssiden](https://github.com/seriksso-maker/sikkerpost/releases/tag/siste), pakk ut og dra MailPulse.app til Programmer. Appen oppdaterer seg selv etterpå («Se etter oppdateringer» i MailPulse-menyen).
+Last ned siste versjon som `SENTIQ.zip` fra [nedlastingssiden](https://github.com/seriksso-maker/sikkerpost/releases/tag/siste), pakk ut og dra SENTIQ.app til Programmer. Appen oppdaterer seg selv etterpå («Se etter oppdateringer» i SENTIQ-menyen).
 
 Fungerer med **Gmail** (Logg inn med Google eller app-passord), iCloud, Outlook, Fastmail, Domeneshop og andre som støtter IMAP/SMTP. Flere kontoer, «Alle innbokser», samtaler, vedlegg, HTML-e-post, regler, kategorier, lokalt spamfilter, S/MIME, planlagt sending og AI-hjelp (Apple Intelligence eller Claude).
 

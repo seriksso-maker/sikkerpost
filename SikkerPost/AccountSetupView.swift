@@ -25,7 +25,7 @@ struct AccountSetupView: View {
             VStack(spacing: 6) {
                 Image(systemName: inSheet ? "person.crop.circle.badge.plus" : "checkmark.shield")
                     .font(.system(size: 44)).foregroundColor(Theme.accent)
-                Text(inSheet ? "Legg til konto" : "MailPulse").font(.largeTitle.bold())
+                Text(inSheet ? "Legg til konto" : "SENTIQ").font(.largeTitle.bold())
                 HStack(spacing: 16) {
                     CheckLine(text: "Kryptert tilkobling", color: Theme.good)
                     CheckLine(text: "Passord i nøkkelringen", color: Theme.good)
@@ -107,7 +107,7 @@ struct AccountSetupView: View {
                             .disabled(busy || email.isEmpty || password.isEmpty || imapHost.isEmpty || smtpHost.isEmpty)
                     }
                     .padding(.top, 6)
-                    Text("MailPulse tester både innkommende og utgående server før kontoen lagres.")
+                    Text("SENTIQ tester både innkommende og utgående server før kontoen lagres.")
                         .font(.caption).foregroundColor(Theme.neutralText)
                 }
                 .textFieldStyle(.roundedBorder)

@@ -343,7 +343,7 @@ final class SpamFilter: ObservableObject {
 
     private static var fileURL: URL? {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("MailPulse", isDirectory: true) else { return nil }
+            .appendingPathComponent("MailPulse", isDirectory: true) else { return nil }  // intern mappe, beholdt fra MailPulse-tiden
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("spamfilter.json")
     }
@@ -386,7 +386,7 @@ final class SpamFilter: ObservableObject {
         }
     }
 
-    private static let saveQueue = DispatchQueue(label: "MailPulse.spamfilter.save", qos: .utility)
+    private static let saveQueue = DispatchQueue(label: "SENTIQ.spamfilter.save", qos: .utility)
 
     private func saveSenders() {
         UserDefaults.standard.set(Array(allowedSenders).sorted(), forKey: "spam.allowed.v1")

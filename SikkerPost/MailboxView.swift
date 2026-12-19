@@ -89,7 +89,7 @@ struct MailboxView: View {
         } message: {
             Text(store.errorMessage ?? "")
         }
-        .confirmationDialog("Fjerne \(store.account?.email ?? "kontoen") fra MailPulse?", isPresented: $confirmSignOut) {
+        .confirmationDialog("Fjerne \(store.account?.email ?? "kontoen") fra SENTIQ?", isPresented: $confirmSignOut) {
             Button("Fjern kontoen", role: .destructive) { store.signOut() }
         } message: {
             Text(store.accounts.count > 1
@@ -409,7 +409,7 @@ struct FolderPane: View {
                             .background(Capsule().fill(Theme.mintSoft))
                     }
                     .buttonStyle(.plain)
-                    .help("En ny versjon av MailPulse er klar. Klikk for å oppdatere.")
+                    .help("En ny versjon av SENTIQ er klar. Klikk for å oppdatere.")
                 }
                 SecureStatusPill(host: store.account?.imapHost ?? "")
             }
