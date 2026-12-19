@@ -144,7 +144,7 @@ fun MailboxScreen(vm: MailViewModel) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(12.dp))
-                                    Text("En ny versjon av SENTIQ er klar.", Modifier.weight(1f))
+                                    Text("En ny versjon av SentIQ er klar.", Modifier.weight(1f))
                                     TextButton(onClick = { openUrl(context, MailViewModel.APK_URL) }) { Text("Last ned") }
                                 }
                             }
@@ -284,7 +284,7 @@ private fun MessageRow(vm: MailViewModel, m: MessageSummary) {
 private fun Sidebar(vm: MailViewModel, close: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
         Text(
-            "SENTIQ",
+            "SentIQ",
             style = Typo.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,

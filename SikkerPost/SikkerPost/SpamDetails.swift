@@ -210,7 +210,7 @@ struct SpamDetailsView: View {
         let list = Array(filter.log.prefix(8))
         return section("Sist stoppet") {
             if list.isEmpty {
-                note("Ingenting er flyttet til søppelpost siden SENTIQ startet.")
+                note("Ingenting er flyttet til søppelpost siden SentIQ startet.")
             } else {
                 ForEach(list) { e in
                     HStack(alignment: .top, spacing: 8) {

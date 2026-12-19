@@ -1,24 +1,26 @@
 import AppKit
 import Foundation
 
-// SENTIQ Oppdatering
+// SentIQ Oppdatering
 //
-// Et lite hjelpeprogram som ligger inne i SENTIQ.app. SENTIQ kjører i Apples sandkasse
+// Et lite hjelpeprogram som ligger inne i SentIQ.app. SentIQ kjører i Apples sandkasse
 // og får ikke lov til å bytte ut seg selv, så denne lille appen gjør det:
 //   1. Laster ned siste versjon fra GitHub (kun HTTPS, fast adresse).
-//   2. Sjekker at det virkelig er SENTIQ og at signaturen er hel.
-//   3. Venter til SENTIQ er lukket, bytter ut appen og starter den igjen.
+//   2. Sjekker at det virkelig er SentIQ og at signaturen er hel.
+//   3. Venter til SentIQ er lukket, bytter ut appen og starter den igjen.
 //
-// Bruk: SENTIQUpdater <sti til appen> <prosess-id til appen> [--gi-nytt-navn]
+// Bruk: SentIQUpdater <sti til appen> <prosess-id til appen> [--gi-nytt-navn]
 //
-// SENTIQ het tidligere MailPulse, SMail og SikkerPost. Appen installeres alltid som
-// «SENTIQ.app» i samme mappe, og en gammel «MailPulse.app», «SMail.app» eller «SikkerPost.app» fjernes.
+// SentIQ het tidligere MailPulse, SMail og SikkerPost. Appen installeres alltid som
+// «SentIQ.app» i samme mappe, og en gammel «SENTIQ.app», «MailPulse.app», «SMail.app» eller «SikkerPost.app» fjernes.
+// NB: Mac-disker skiller vanligvis ikke mellom store og små bokstaver, så «SENTIQ.app» og «SentIQ.app»
+// er samme mappe der. Da må navnet byttes via et midlertidig navn, ellers sletter vi appen selv.
 // Bundle-ID og nøkkelring er de samme som før, så kontoer og passord beholdes.
 
-let downloadURL = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/download/siste/SENTIQ.zip")!
+let downloadURL = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/download/siste/SentIQ-Mac.zip")!
 let releasePage = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/tag/siste")!
 let expectedBundleID = "no.steinar.sikkerpost"
-let oldAppNames = ["MailPulse.app", "SMail.app", "SikkerPost.app"]
+let oldAppNames = ["SENTIQ.app", "MailPulse.app", "SMail.app", "SikkerPost.app"]
 
 struct UpdateError: LocalizedError {
     let message: String
@@ -43,9 +45,9 @@ final class Updater: NSObject, NSApplicationDelegate {
     private func buildWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 110),
                           styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = "Oppdaterer SENTIQ"
+        window.title = "Oppdaterer SentIQ"
         let content = NSView(frame: window.contentRect(forFrameRect: window.frame))
-        label = NSTextField(labelWithString: "Laster ned ny versjon av SENTIQ …")
+        label = NSTextField(labelWithString: "Laster ned ny versjon av SentIQ …")
         progress = NSProgressIndicator()
 
         label.frame = NSRect(x: 24, y: 62, width: 332, height: 20)
@@ -70,17 +72,17 @@ final class Updater: NSObject, NSApplicationDelegate {
 
     private func run() async {
         let args = CommandLine.arguments
-        var current = URL(fileURLWithPath: args.count > 1 ? args[1] : "/Applications/SENTIQ.app")
+        var current = URL(fileURLWithPath: args.count > 1 ? args[1] : "/Applications/SentIQ.app")
         // Startet fra et midlertidig, skrivebeskyttet sted (macOS «App Translocation»)? Bruk Programmer-mappen.
         if current.path.contains("/AppTranslocation/") {
-            current = URL(fileURLWithPath: "/Applications/SENTIQ.app")
-            for old in oldAppNames {
+            current = URL(fileURLWithPath: "/Applications/SentIQ.app")
+            for old in oldAppNames where !FileManager.default.fileExists(atPath: current.path) {
                 let candidate = URL(fileURLWithPath: "/Applications").appendingPathComponent(old)
                 if FileManager.default.fileExists(atPath: candidate.path) { current = candidate; break }
             }
         }
-        // Appen skal alltid hete SENTIQ.app, i samme mappe som før.
-        let target = current.deletingLastPathComponent().appendingPathComponent("SENTIQ.app")
+        // Appen skal alltid hete SentIQ.app, i samme mappe som før.
+        let target = current.deletingLastPathComponent().appendingPathComponent("SentIQ.app")
         let parentPID = args.count > 2 ? (pid_t(args[2]) ?? 0) : 0
 
         if args.contains("--gi-nytt-navn") {
@@ -90,7 +92,7 @@ final class Updater: NSObject, NSApplicationDelegate {
 
         do {
             let fm = FileManager.default
-            let work = fm.temporaryDirectory.appendingPathComponent("SENTIQOppdatering-\(UUID().uuidString)")
+            let work = fm.temporaryDirectory.appendingPathComponent("SentIQOppdatering-\(UUID().uuidString)")
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: work) }
 
@@ -100,18 +102,18 @@ final class Updater: NSObject, NSApplicationDelegate {
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 throw UpdateError(message: "Nedlastingen feilet. Sjekk internettforbindelsen og prøv igjen.")
             }
-            let zip = work.appendingPathComponent("SENTIQ.zip")
+            let zip = work.appendingPathComponent("SentIQ.zip")
             try fm.moveItem(at: downloaded, to: zip)
 
             setStatus("Pakker ut …")
             let unpacked = work.appendingPathComponent("ny")
             try runTool("/usr/bin/ditto", ["-x", "-k", zip.path, unpacked.path])
-            let newApp = unpacked.appendingPathComponent("SENTIQ.app")
+            let newApp = unpacked.appendingPathComponent("SentIQ.app")
 
             setStatus("Sjekker den nye versjonen …")
             guard let info = NSDictionary(contentsOf: newApp.appendingPathComponent("Contents/Info.plist")),
                   info["CFBundleIdentifier"] as? String == expectedBundleID else {
-                throw UpdateError(message: "Filen som ble lastet ned, er ikke SENTIQ. Oppdateringen ble stoppet.")
+                throw UpdateError(message: "Filen som ble lastet ned, er ikke SentIQ. Oppdateringen ble stoppet.")
             }
             do {
                 try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
@@ -120,12 +122,21 @@ final class Updater: NSObject, NSApplicationDelegate {
             }
             try? runTool("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
-            setStatus("Venter på at SENTIQ lukkes …")
+            setStatus("Venter på at SentIQ lukkes …")
             await waitForExit(parentPID)
 
             setStatus("Installerer …")
-            if current.path != target.path, fm.fileExists(atPath: current.path) {
-                // Gammel «MailPulse.app»/«SMail.app»/«SikkerPost.app»: legg den nye inn som SENTIQ.app og fjern den gamle.
+            if current.path != target.path, sameIgnoringCase(current, target), fm.fileExists(atPath: current.path) {
+                // «SENTIQ.app» → «SentIQ.app»: samme mappe på disken. Bytt innhold, og så bare skrivemåten.
+                do {
+                    _ = try fm.replaceItemAt(current, withItemAt: newApp)
+                } catch {
+                    try fm.removeItem(at: current)
+                    try fm.copyItem(at: newApp, to: current)
+                }
+                try changeCase(from: current, to: target)
+            } else if current.path != target.path, fm.fileExists(atPath: current.path) {
+                // Gammel «MailPulse.app»/«SMail.app»/«SikkerPost.app»: legg den nye inn som SentIQ.app og fjern den gamle.
                 if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
                 try fm.moveItem(at: newApp, to: target)
                 try? fm.removeItem(at: current)
@@ -141,7 +152,7 @@ final class Updater: NSObject, NSApplicationDelegate {
                 try fm.moveItem(at: newApp, to: target)
             }
 
-            setStatus("Starter SENTIQ …")
+            setStatus("Starter SentIQ …")
             _ = try await NSWorkspace.shared.openApplication(at: target, configuration: NSWorkspace.OpenConfiguration())
             NSApp.terminate(nil)
         } catch {
@@ -149,22 +160,42 @@ final class Updater: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Bare gi programfilen nytt navn (f.eks. MailPulse.app → SENTIQ.app) og starte appen igjen.
+    /// Bare gi programfilen nytt navn (f.eks. MailPulse.app → SentIQ.app) og starte appen igjen.
     private func renameOnly(from current: URL, to target: URL, parentPID: pid_t) async {
-        setStatus("Gir appen nytt navn: SENTIQ …")
+        setStatus("Gir appen nytt navn: SentIQ …")
         progress.isIndeterminate = true
         await waitForExit(parentPID)
         do {
             let fm = FileManager.default
-            if current.path != target.path {
+            if current.path != target.path, sameIgnoringCase(current, target) {
+                try changeCase(from: current, to: target)
+            } else if current.path != target.path {
                 if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
                 try fm.moveItem(at: current, to: target)
             }
-            setStatus("Starter SENTIQ …")
+            setStatus("Starter SentIQ …")
             _ = try await NSWorkspace.shared.openApplication(at: target, configuration: NSWorkspace.OpenConfiguration())
             NSApp.terminate(nil)
         } catch {
-            fail("Kunne ikke gi appen nytt navn (\(error.localizedDescription)). Du kan gi appen i Programmer nytt navn til «SENTIQ» selv.")
+            fail("Kunne ikke gi appen nytt navn (\(error.localizedDescription)). Du kan gi appen i Programmer nytt navn til «SentIQ» selv.")
+        }
+    }
+
+    /// Samme sti hvis vi ser bort fra store/små bokstaver (f.eks. SENTIQ.app og SentIQ.app).
+    private func sameIgnoringCase(_ a: URL, _ b: URL) -> Bool {
+        a.standardizedFileURL.path.lowercased() == b.standardizedFileURL.path.lowercased()
+    }
+
+    /// Endrer bare skrivemåten på navnet, via et midlertidig navn i samme mappe.
+    private func changeCase(from current: URL, to target: URL) throws {
+        let fm = FileManager.default
+        let temp = current.deletingLastPathComponent().appendingPathComponent("SentIQ-navnebytte-\(UUID().uuidString).app")
+        try fm.moveItem(at: current, to: temp)
+        do {
+            try fm.moveItem(at: temp, to: target)
+        } catch {
+            try? fm.moveItem(at: temp, to: current)   // legg den tilbake under det gamle navnet
+            throw error
         }
     }
 
@@ -195,7 +226,7 @@ final class Updater: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Oppdateringen ble ikke fullført"
-        alert.informativeText = message + "\n\nDu kan laste ned SENTIQ manuelt fra nedlastingssiden."
+        alert.informativeText = message + "\n\nDu kan laste ned SentIQ manuelt fra nedlastingssiden."
         alert.addButton(withTitle: "Åpne nedlastingssiden")
         alert.addButton(withTitle: "Lukk")
         if alert.runModal() == .alertFirstButtonReturn {

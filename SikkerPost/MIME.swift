@@ -206,7 +206,7 @@ enum MIME {
                     let (h, b) = split(latin1(content))
                     walk(headers: parseHeaders(h), body: b, into: &result, depth: depth + 1)
                 } else {
-                    result.plainText = result.plainText ?? "Denne e-posten er kryptert, og SENTIQ kunne ikke åpne den."
+                    result.plainText = result.plainText ?? "Denne e-posten er kryptert, og SentIQ kunne ikke åpne den."
                 }
                 return
             }

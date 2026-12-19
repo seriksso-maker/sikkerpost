@@ -64,7 +64,7 @@ final class FollowUpStore: ObservableObject {
         MailStore.shared?.objectWillChange.send()
     }
 
-    /// Varsel på tidspunktet, også om SENTIQ er lukket (macOS viser det).
+    /// Varsel på tidspunktet, også om SentIQ er lukket (macOS viser det).
     private func schedule(_ f: FollowUp) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         let content = UNMutableNotificationContent()
@@ -206,7 +206,7 @@ enum ActionFinder {
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX")
         day.dateFormat = "yyyyMMdd"
-        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SENTIQ//NO", "BEGIN:VEVENT",
+        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SentIQ//NO", "BEGIN:VEVENT",
                      "UID:\(UUID().uuidString)@sentiq", "DTSTAMP:\(utc.string(from: Date()))"]
         if allDay {
             lines.append("DTSTART;VALUE=DATE:\(day.string(from: start))")

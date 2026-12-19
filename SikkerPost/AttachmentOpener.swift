@@ -10,7 +10,7 @@ enum AttachmentOpener {
 
     /// Mappe for midlertidige vedlegg. Tømmes første gang den brukes etter oppstart.
     private static var folder: URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("SENTIQ-vedlegg", isDirectory: true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("SentIQ-vedlegg", isDirectory: true)
         if !cleaned {
             try? FileManager.default.removeItem(at: url)
             cleaned = true
@@ -27,7 +27,7 @@ enum AttachmentOpener {
         try a.data.write(to: url, options: .atomic)
         var values = URLResourceValues()
         values.quarantineProperties = [
-            kLSQuarantineAgentNameKey as String: "SENTIQ",
+            kLSQuarantineAgentNameKey as String: "SentIQ",
             kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherAttachment as String
         ]
         try? url.setResourceValues(values)

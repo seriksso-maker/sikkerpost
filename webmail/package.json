@@ -1,7 +1,7 @@
 {
   "name": "mailpulse-web",
-  "version": "1.1.0",
-  "description": "SENTIQ Web – webmail basert på SENTIQ for Mac",
+  "version": "1.2.0",
+  "description": "SentIQ Web – webmail basert på SentIQ for Mac",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

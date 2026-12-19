@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Oppstartsbilde som vises et par sekunder når SENTIQ åpnes: logo, versjon og utvikler.
+/// Oppstartsbilde som vises et par sekunder når SentIQ åpnes: logo, versjon og utvikler.
 struct SplashView: View {
     @State private var progress: CGFloat = 0.08
 
@@ -49,6 +49,6 @@ struct SplashView: View {
             withAnimation(.easeInOut(duration: 1.8)) { progress = 1 }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("SENTIQ. \(Self.versionText). Utviklet av \(Self.developer).")
+        .accessibilityLabel("SentIQ. \(Self.versionText). Utviklet av \(Self.developer).")
     }
 }

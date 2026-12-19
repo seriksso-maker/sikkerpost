@@ -3,7 +3,7 @@
 # gir en forståelig feilmelding (prøver dermed ekte IMAP over TLS i den ferdige, krympede APK-en).
 set -u
 cd "$(dirname "$0")"
-APK=../SENTIQ.apk
+APK=../SentIQ-Android.apk
 fail() { echo "::error::$1"; adb logcat -d | grep -A40 "FATAL EXCEPTION" | head -80; adb exec-out screencap -p > skjerm.png; exit 1; }
 dump() { sleep "$1"; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1; }
 
@@ -12,7 +12,7 @@ adb logcat -c
 adb shell am start -n no.steinar.mailpulse/.MainActivity
 dump 15
 python3 ui.py texts ui.xml
-grep -q "Velkommen til SENTIQ" ui.xml || fail "Startskjermen kom ikke opp"
+grep -q "Velkommen til SentIQ" ui.xml || fail "Startskjermen kom ikke opp"
 
 python3 ui.py tap ui.xml "E-postadresse" || fail "Fant ikke e-postfeltet"
 adb shell input text "mailpulse.roeyktest@gmail.com"

@@ -414,7 +414,7 @@ final class SpamFilter: ObservableObject {
         }
     }
 
-    private static let saveQueue = DispatchQueue(label: "SENTIQ.spamfilter.save", qos: .utility)
+    private static let saveQueue = DispatchQueue(label: "SentIQ.spamfilter.save", qos: .utility)
 
     private func saveSenders() {
         UserDefaults.standard.set(Array(allowedSenders).sorted(), forKey: "spam.allowed.v1")

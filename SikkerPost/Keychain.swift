@@ -18,7 +18,7 @@ enum Keychain {
         var errorDescription: String? {
             switch self {
             case .oldItemLocked:
-                return "Det ligger et gammelt passord for denne kontoen i nøkkelringen som SENTIQ ikke får endre. " +
+                return "Det ligger et gammelt passord for denne kontoen i nøkkelringen som SentIQ ikke får endre. " +
                     "Åpne «Nøkkelringtilgang», søk etter «no.steinar.sikkerpost», slett oppføringen og trykk «Koble til» igjen."
             case .status(let s):
                 return (SecCopyErrorMessageString(s, nil) as String?) ?? "Nøkkelringfeil \(s)"
@@ -50,7 +50,7 @@ enum Keychain {
         }
         var add = base
         add[kSecValueData as String] = data
-        add[kSecAttrLabel as String] = "SENTIQ (\(account))"
+        add[kSecAttrLabel as String] = "SentIQ (\(account))"
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(add as CFDictionary, nil)
         if status == errSecSuccess { return }

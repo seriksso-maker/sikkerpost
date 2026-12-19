@@ -3,8 +3,8 @@ import Foundation
 
 /// Ser etter nye versjoner på GitHub og starter oppdateringen med ett klikk.
 ///
-/// Selve utbyttingen gjøres av hjelpeprogrammet «SENTIQUpdater» inne i appen,
-/// fordi SENTIQ kjører i sandkassen og ikke kan endre seg selv.
+/// Selve utbyttingen gjøres av hjelpeprogrammet «SentIQUpdater» inne i appen,
+/// fordi SentIQ kjører i sandkassen og ikke kan endre seg selv.
 @MainActor
 final class UpdateChecker: ObservableObject {
     static let versionURL = URL(string: "https://github.com/seriksso-maker/sikkerpost/releases/download/siste/versjon.txt")!
@@ -47,7 +47,7 @@ final class UpdateChecker: ObservableObject {
                 if manual { showUpdatePrompt = true }
             } else {
                 availableBuild = nil
-                if manual { message = "Du har nyeste versjon av SENTIQ (\(currentVersionText))." }
+                if manual { message = "Du har nyeste versjon av SentIQ (\(currentVersionText))." }
             }
         } catch {
             if manual { message = "Kunne ikke se etter oppdateringer. Sjekk internettforbindelsen og prøv igjen." }
@@ -59,10 +59,10 @@ final class UpdateChecker: ObservableObject {
         launchHelper(extraArguments: [])
     }
 
-    // MARK: - Navnebytte fra MailPulse (og eldre SMail/SikkerPost) til SENTIQ
+    // MARK: - Navnebytte fra SENTIQ/MailPulse (og eldre SMail/SikkerPost) til SentIQ
 
     /// Navnene appen har hatt før. Ligger den fortsatt under et av dem, tilbyr vi å gi den nytt navn.
-    static let oldAppNames = ["MailPulse.app", "SMail.app", "SikkerPost.app"]
+    static let oldAppNames = ["SENTIQ.app", "MailPulse.app", "SMail.app", "SikkerPost.app"]
 
     @Published var showRenamePrompt = false
 
@@ -71,22 +71,22 @@ final class UpdateChecker: ObservableObject {
         let url = Bundle.main.bundleURL
         return Self.oldAppNames.contains(url.lastPathComponent)
             && !url.path.contains("/AppTranslocation/")
-            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/SENTIQUpdater.app").path)
+            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/SentIQUpdater.app").path)
     }
 
     func checkRename() {
         if needsRename { showRenamePrompt = true }
     }
 
-    /// Lar hjelpeprogrammet gi programfilen nytt navn (SENTIQ.app) og starte appen på nytt.
+    /// Lar hjelpeprogrammet gi programfilen nytt navn (SentIQ.app) og starte appen på nytt.
     func finishRename() {
         launchHelper(extraArguments: ["--gi-nytt-navn"])
     }
 
     private func launchHelper(extraArguments: [String]) {
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SENTIQUpdater.app")
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SentIQUpdater.app")
         guard FileManager.default.fileExists(atPath: helper.path) else {
-            message = "Fant ikke oppdateringsprogrammet. Last ned SENTIQ på nytt fra nedlastingssiden."
+            message = "Fant ikke oppdateringsprogrammet. Last ned SentIQ på nytt fra nedlastingssiden."
             return
         }
         let config = NSWorkspace.OpenConfiguration()

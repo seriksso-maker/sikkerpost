@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// SENTIQ → Innstillinger … (⌘,)
+/// SentIQ → Innstillinger … (⌘,)
 struct SettingsView: View {
     @EnvironmentObject var store: MailStore
     @AppStorage(Panels.folders) private var showFolders = true
@@ -182,7 +182,7 @@ struct SendingSettings: View {
             Section {
                 Toggle("Varsle når det kommer ny e-post", isOn: $notify)
                     .onChange(of: notify) { on in if on { Notifier.requestPermission() } }
-                Text("SENTIQ holder kontakten med serveren mens appen er åpen, og får beskjed med en gang ny e-post kommer. Varslene viser avsender og emne. Du kan styre dem videre i Systeminnstillinger → Varslinger.")
+                Text("SentIQ holder kontakten med serveren mens appen er åpen, og får beskjed med en gang ny e-post kommer. Varslene viser avsender og emne. Du kan styre dem videre i Systeminnstillinger → Varslinger.")
                     .font(.caption).foregroundColor(Theme.neutralText)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
@@ -204,7 +204,7 @@ struct SendingSettings: View {
                 Text("Sending").font(.headline)
             }
             Section {
-                Text("Planlagt e-post og utsatt e-post håndteres av SENTIQ, så appen må være åpen på tidspunktet. Var den lukket, skjer det straks du åpner den igjen. Utsatt e-post ligger i mappen «Utsatt» på serveren imens.")
+                Text("Planlagt e-post og utsatt e-post håndteres av SentIQ, så appen må være åpen på tidspunktet. Var den lukket, skjer det straks du åpner den igjen. Utsatt e-post ligger i mappen «Utsatt» på serveren imens.")
                     .font(.caption).foregroundColor(Theme.neutralText)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {

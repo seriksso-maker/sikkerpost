@@ -69,7 +69,7 @@ struct AccountsSettings: View {
             adding = false
             if let s = selected, !store.accounts.contains(where: { $0.email == s }) { selected = store.accounts.first?.email }
         }
-        .confirmationDialog("Fjerne \(confirmRemove ?? "kontoen") fra SENTIQ?",
+        .confirmationDialog("Fjerne \(confirmRemove ?? "kontoen") fra SentIQ?",
                             isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
             Button("Fjern kontoen", role: .destructive) {
                 if let e = confirmRemove { store.removeAccount(email: e) }

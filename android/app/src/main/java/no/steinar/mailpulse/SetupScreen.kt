@@ -103,7 +103,7 @@ fun SetupScreen(vm: MailViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (vm.accounts.isEmpty()) {
-                Text("Velkommen til SENTIQ", style = Typo.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Velkommen til SentIQ", style = Typo.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Text("Appen kobler seg rett til e-posten din. Ingenting går via andre servere, og passordet lagres kryptert på telefonen.",
                     style = Typo.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -1,6 +1,6 @@
-# SENTIQ – en sikker e-postapp for Mac
+# SentIQ – en sikker e-postapp for Mac
 
-Last ned siste versjon som `SENTIQ.zip` fra [nedlastingssiden](https://github.com/seriksso-maker/sikkerpost/releases/tag/siste), pakk ut og dra SENTIQ.app til Programmer. Appen oppdaterer seg selv etterpå («Se etter oppdateringer» i SENTIQ-menyen).
+Last ned siste versjon som `SentIQ-Mac.zip` fra [nedlastingssiden](https://github.com/seriksso-maker/sikkerpost/releases/tag/siste), pakk ut og dra SentIQ.app til Programmer. Appen oppdaterer seg selv etterpå («Se etter oppdateringer» i SentIQ-menyen).
 
 Fungerer med **Gmail** (Logg inn med Google eller app-passord), iCloud, Outlook, Fastmail, Domeneshop og andre som støtter IMAP/SMTP. Flere kontoer, «Alle innbokser», samtaler, vedlegg, HTML-e-post, regler, kategorier, lokalt spamfilter, S/MIME, planlagt sending og AI-hjelp (Apple Intelligence eller Claude).
 
@@ -39,5 +39,5 @@ Lokalt: `brew install xcodegen && xcodegen`, åpne `SikkerPost.xcodeproj` og kj�
 
 ## Android og webmail
 
-- [`android/`](android/): SENTIQ for Android. Se [android/README.md](android/README.md).
-- [`webmail/`](webmail/): SENTIQ Web, en webmail-versjon av appen. Se [webmail/README.md](webmail/README.md).
+- [`android/`](android/): SentIQ for Android. Se [android/README.md](android/README.md).
+- [`webmail/`](webmail/): SentIQ Web, en webmail-versjon av appen. Se [webmail/README.md](webmail/README.md).
