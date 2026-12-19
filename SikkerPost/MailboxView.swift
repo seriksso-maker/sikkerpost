@@ -207,13 +207,15 @@ struct TopBar: View {
 struct ListSearchField: View {
     @EnvironmentObject var store: MailStore
     @FocusState private var focused: Bool
+    /// Rundere og litt høyere felt på øverste linje (utseendet «SentIQ»).
+    var tall = false
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11.5))
                 .foregroundColor(Theme.neutralText)
-            TextField("Søk", text: $store.searchText)
+            TextField(tall ? "Søk i e-post …" : "Søk", text: $store.searchText)
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .onSubmit { Task { await store.serverSearch(store.searchText) } }
@@ -225,10 +227,10 @@ struct ListSearchField: View {
             }
         }
         .font(.system(size: 12.5))
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, tall ? 11 : 8).padding(.vertical, tall ? 5 : 4)
         .frame(minWidth: 90, maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.pane))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(focused ? Theme.accent : Theme.line, lineWidth: focused ? 1.5 : 1))
+        .background(RoundedRectangle(cornerRadius: tall ? 14 : 6).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: tall ? 14 : 6).stroke(focused ? Theme.accent : Theme.line, lineWidth: focused ? 1.5 : 1))
         .background(Button("") { focused = true }.keyboardShortcut("f").opacity(0))
         .help("Skriv for å filtrere lista. Trykk ↩ for å søke i hele mappen på serveren.")
     }
@@ -849,6 +851,10 @@ struct FolderRow: View {
 struct MessageListPane: View {
     @EnvironmentObject var store: MailStore
     @AppStorage(Triage.badgesKey) private var showPriority = true
+    @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    /// «SentIQ» med ikonrad: søkefeltet ligger på øverste linje i stedet for over lista.
+    private var searchOnTop: Bool { showIconRow && AppDesign.from(designRaw).navySidebar }
 
     private var unreadInFolder: Int {
         if store.unified { return store.allInboxesUnread }
@@ -869,8 +875,12 @@ struct MessageListPane: View {
                         .foregroundColor(Theme.neutralText)
                 }
                 .layoutPriority(1)
-                ListSearchField()
-                SearchFilterButton()
+                if searchOnTop {
+                    Spacer(minLength: 0)
+                } else {
+                    ListSearchField()
+                    SearchFilterButton()
+                }
                 Button { store.threadsEnabled.toggle() } label: {
                     Image(systemName: store.threadsEnabled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                         .font(.system(size: 13))

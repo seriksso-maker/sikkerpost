@@ -177,6 +177,13 @@ struct IconRow: View {
             }
             IconRowSeparator(style: style)
             IconRowItem(title: "AI", icon: "sparkles", color: c(Theme.mint), style: style) { store.showAssistant = true }
+            if AppDesign.from(designRaw).navySidebar {
+                // «SentIQ»: søkefeltet ligger på øverste linje (ikke over lista).
+                Spacer(minLength: 8)
+                ListSearchField(tall: true)
+                    .frame(minWidth: 160, idealWidth: 300, maxWidth: 380)
+                SearchFilterButton()
+            }
             Spacer(minLength: 8)
             if store.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
             WindowPanelButtons()
@@ -233,11 +240,13 @@ struct IconRowItem: View {
             .frame(minWidth: 56)
             .padding(.horizontal, 4).padding(.vertical, 4)
         case .labelsBeside:
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 13)).foregroundColor(tint)
-                Text(title).font(.system(size: 12)).foregroundColor(text).lineLimit(1)
+            // «SentIQ» har litt mindre ikoner og tekst, så søkefeltet får plass på samme linje.
+            let small = AppDesign.current.navySidebar
+            HStack(spacing: small ? 4 : 5) {
+                Image(systemName: icon).font(.system(size: small ? 11 : 13)).foregroundColor(tint)
+                Text(title).font(.system(size: small ? 11 : 12)).foregroundColor(text).lineLimit(1)
             }
-            .padding(.horizontal, 7).frame(height: 28)
+            .padding(.horizontal, small ? 5 : 7).frame(height: small ? 24 : 28)
         case .iconsOnly:
             Image(systemName: icon).font(.system(size: 15)).foregroundColor(tint)
                 .frame(width: 34, height: 30)
