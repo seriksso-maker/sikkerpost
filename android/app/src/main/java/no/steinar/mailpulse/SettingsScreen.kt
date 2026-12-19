@@ -102,7 +102,7 @@ fun SettingsScreen(vm: MailViewModel) {
             )
             HorizontalDivider()
 
-            Section("Om MailPulse")
+            Section("Om SENTIQ")
             ListItem(
                 headlineContent = { Text("Versjon ${BuildConfig.VERSION_NAME} (bygg ${BuildConfig.VERSION_CODE})") },
                 supportingContent = { Text("Utviklet av Grøtbekklia AS") },

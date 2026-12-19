@@ -1,4 +1,4 @@
-// MailPulse Web – nettleserdelen
+// SENTIQ Web – nettleserdelen
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -175,7 +175,7 @@ function renderSidebar() {
   sb.innerHTML = h;
   updateTitleBadge(totalUnseen);
 }
-function updateTitleBadge(n) { document.title = n ? `(${n}) MailPulse Web` : 'MailPulse Web'; }
+function updateTitleBadge(n) { document.title = n ? `(${n}) SENTIQ Web` : 'SENTIQ Web'; }
 
 // ---------- liste ----------
 async function loadList(quiet) {
@@ -594,7 +594,7 @@ async function openSettings(tab = 'utseende') {
       <label>Nytt hovedpassord (minst 10 tegn)<input type="password" id="pw-new" autocomplete="new-password"></label>
       <p><button class="primary" id="pw-save">Bytt passord</button> <button class="ghost" id="logout">Logg ut</button></p></div>`;
   } else {
-    body = `<div style="text-align:center"><img src="icon.png" width="96" alt=""><h2>MailPulse Web</h2><p>Versjon ${esc(S.version)}</p><p>Utviklet av: Grøtbekklia AS</p></div>`;
+    body = `<div style="text-align:center"><img src="icon.png" width="96" alt=""><h2>SENTIQ Web</h2><p>Versjon ${esc(S.version)}</p><p>Utviklet av: Grøtbekklia AS</p></div>`;
   }
   dlg.innerHTML = `<form method="dialog"><div class="dlg-head"><h2>Innstillinger</h2><button class="icon" value="cancel">✕</button></div>
     <div class="dlg-body"><div class="tabs">${tabs.map(([id, n]) => `<button type="button" data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('')}</div>${body}</div></form>`;
@@ -607,7 +607,7 @@ async function openSettings(tab = 'utseende') {
   dlg.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openAccountForm(acctById(b.dataset.edit)));
   dlg.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const a = acctById(b.dataset.del);
-    if (!confirm(`Fjerne ${a.email} fra MailPulse Web? E-posten på serveren blir ikke slettet.`)) return;
+    if (!confirm(`Fjerne ${a.email} fra SENTIQ Web? E-posten på serveren blir ikke slettet.`)) return;
     await api('DELETE', `/api/accounts/${encodeURIComponent(a.id)}`);
     S.accounts = S.accounts.filter(x => x.id !== a.id); delete S.folders[a.id];
     if (S.view.a === a.id) S.view = { a: 'all', f: 'INBOX', title: 'Alle innbokser' };

@@ -12,7 +12,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** MailPulse-fargene: hvitt arbeidsområde, lysegrått sidepanel, blå aksent og grønt for «trygt». */
+/** SENTIQ-fargene: hvitt arbeidsområde, lysegrått sidepanel, blå aksent og grønt for «trygt». */
 object MP {
     val accent = Color(0xFF2563EB)
     val accentDark = Color(0xFF60A5FA)

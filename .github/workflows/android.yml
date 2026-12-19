@@ -1,6 +1,6 @@
 name: Android
 
-# Bygger MailPulse for Android. Kjører bare når noe under android/ endres,
+# Bygger SENTIQ for Android (het før MailPulse). Kjører bare når noe under android/ endres,
 # og publiserer til sin egen utgivelse «android-siste» (Mac-utgivelsen «siste» røres ikke).
 on:
   push:
@@ -52,28 +52,30 @@ jobs:
 
       - name: Gjør klar filer
         run: |
-          cp app/build/outputs/apk/release/app-release.apk MailPulse.apk
+          cp app/build/outputs/apk/release/app-release.apk SENTIQ.apk
+          # Samme app under det gamle navnet, for eldre MailPulse-versjoner som laster ned MailPulse.apk.
+          cp SENTIQ.apk MailPulse.apk
           echo "$GITHUB_RUN_NUMBER" > versjon.txt
-          ls -la MailPulse.apk
+          ls -la SENTIQ.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MailPulse-apk
-          path: android/MailPulse.apk
+          name: SENTIQ-apk
+          path: android/SENTIQ.apk
 
       - name: Publiser til «android-siste»
         if: env.SIGNED == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="MailPulse for Android, bygg $GITHUB_RUN_NUMBER. Åpne denne siden på telefonen, trykk MailPulse.apk og installer."
+          NOTES="SENTIQ for Android, bygg $GITHUB_RUN_NUMBER. Åpne denne siden på telefonen, trykk SENTIQ.apk og installer. (MailPulse.apk er den samme appen, for eldre versjoner.)"
           if gh release view android-siste >/dev/null 2>&1; then
-            gh release upload android-siste MailPulse.apk --clobber
+            gh release upload android-siste SENTIQ.apk MailPulse.apk --clobber
             gh release upload android-siste versjon.txt --clobber
-            gh release edit android-siste --notes "$NOTES" --latest=false
+            gh release edit android-siste --title "SENTIQ for Android" --notes "$NOTES" --latest=false
           else
-            gh release create android-siste MailPulse.apk versjon.txt --target "$GITHUB_SHA" \
-              --title "MailPulse for Android" --notes "$NOTES" --latest=false
+            gh release create android-siste SENTIQ.apk MailPulse.apk versjon.txt --target "$GITHUB_SHA" \
+              --title "SENTIQ for Android" --notes "$NOTES" --latest=false
           fi
 
   smoke:
@@ -84,7 +86,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: MailPulse-apk
+          name: SENTIQ-apk
           path: android
       - name: Slå på KVM
         run: |

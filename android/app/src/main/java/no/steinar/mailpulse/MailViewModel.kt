@@ -493,7 +493,7 @@ class MailViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val PAGE = 50
-        const val APK_URL = "https://github.com/seriksso-maker/sikkerpost/releases/download/android-siste/MailPulse.apk"
+        const val APK_URL = "https://github.com/seriksso-maker/sikkerpost/releases/download/android-siste/SENTIQ.apk"
         const val VERSION_URL = "https://github.com/seriksso-maker/sikkerpost/releases/download/android-siste/versjon.txt"
     }
 }

@@ -1,4 +1,4 @@
-// MailPulse Web – server. Snakker IMAP/SMTP på vegne av nettleseren.
+// SENTIQ Web – server. Snakker IMAP/SMTP på vegne av nettleseren.
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -13,7 +13,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const SETUP_TOKEN = process.env.SETUP_TOKEN || '';
 const IDLE_MS = (Number(process.env.SESSION_IDLE_MINUTES) || 120) * 60 * 1000;
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 const vault = new Vault(DATA_DIR);
 const sessions = new Map(); // sid -> { key, accounts, mail, spam, last }
@@ -345,4 +345,4 @@ app.post('/api/spam/train', auth, wrap(async (req, res) => {
 
 app.use((req, res) => res.status(404).json({ error: 'Finnes ikke' }));
 
-app.listen(PORT, HOST, () => console.log(`MailPulse Web ${VERSION} kjører på http://${HOST}:${PORT}`));
+app.listen(PORT, HOST, () => console.log(`SENTIQ Web ${VERSION} kjører på http://${HOST}:${PORT}`));

@@ -1,6 +1,6 @@
-# MailPulse Web
+# SENTIQ Web
 
-Webmail-versjonen av MailPulse. Du åpner den i nettleseren (Mac, PC, mobil) og leser e-posten din
+Webmail-versjonen av SENTIQ. Du åpner den i nettleseren (Mac, PC, mobil) og leser e-posten din
 fra Gmail, Domeneshop, iCloud, Outlook og andre som støtter IMAP/SMTP.
 
 **Utviklet av: Grøtbekklia AS**

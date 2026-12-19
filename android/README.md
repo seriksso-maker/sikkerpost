@@ -1,17 +1,17 @@
-# MailPulse for Android
+# SENTIQ for Android
 
-Egen Android-app med MailPulse-utseendet. Kobler seg rett til e-postkontoene dine (IMAP/SMTP), uten noen server i mellom.
+Egen Android-app med SENTIQ-utseendet. Kobler seg rett til e-postkontoene dine (IMAP/SMTP), uten noen server i mellom.
 
 ## Installere på telefonen
 
 1. Åpne denne lenken på Android-telefonen:
-   https://github.com/seriksso-maker/sikkerpost/releases/download/android-siste/MailPulse.apk
-2. Telefonen laster ned `MailPulse.apk`. Trykk på den når nedlastingen er ferdig.
+   https://github.com/seriksso-maker/sikkerpost/releases/download/android-siste/SENTIQ.apk
+2. Telefonen laster ned `SENTIQ.apk`. Trykk på den når nedlastingen er ferdig.
 3. Første gang spør telefonen om du vil tillate installasjon fra nettleseren («ukjente apper»).
    Trykk **Innstillinger**, slå på **Tillat fra denne kilden**, og gå tilbake.
 4. Trykk **Installer**. Får du en advarsel fra Play Protect, trykk **Installer likevel**
    (appen er ikke fra Google Play, derfor advarselen).
-5. Åpne MailPulse og legg til kontoen din.
+5. Åpne SENTIQ og legg til kontoen din.
 
 ## Kontoer
 
