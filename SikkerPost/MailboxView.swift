@@ -355,13 +355,21 @@ struct FolderPane: View {
     @State private var collapsedFolderSections: Set<String> = []
     /// Mapper med undermapper som er foldet ut. Nøkkel: «e-post|sti».
     @State private var expandedFolders: Set<String> = []
+    @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Utseendet «SentIQ»: marineblått sidepanel med logo, «Ny e-post» og kontoen nederst.
+    private var navy: Bool { AppDesign.from(designRaw).navySidebar }
+    private var muted: Color { navy ? Theme.navyMuted : Theme.muted }
+    private var subtle: Color { navy ? Theme.navyIcon : Theme.neutralText }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if navy { brandHeader }
             HStack {
                 Text("Kontoer")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Theme.muted)
+                    .foregroundColor(muted)
                 Spacer()
                 optionsMenu
             }
@@ -389,7 +397,7 @@ struct FolderPane: View {
                     Button { store.showAddAccount = true } label: {
                         Label("Legg til konto", systemImage: "plus")
                             .font(.system(size: 12.5))
-                            .foregroundColor(Theme.neutralText)
+                            .foregroundColor(subtle)
                             .padding(.horizontal, 10).padding(.vertical, 8)
                             .contentShape(Rectangle())
                     }
@@ -411,11 +419,78 @@ struct FolderPane: View {
                     .buttonStyle(.plain)
                     .help("En ny versjon av SentIQ er klar. Klikk for å oppdatere.")
                 }
-                SecureStatusPill(host: store.account?.imapHost ?? "")
+                if navy { accountFooter } else { SecureStatusPill(host: store.account?.imapHost ?? "") }
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
+            .padding(.horizontal, navy ? 10 : 16).padding(.vertical, navy ? 10 : 14)
         }
-        .background(Theme.pane)
+        .background(navy ? Theme.navy : Theme.pane)
+        .environment(\.navySidebar, navy)
+        .environment(\.colorScheme, navy ? .dark : colorScheme)
+    }
+
+    // MARK: SentIQ-utseendet
+
+    /// Logo og grønn «Ny e-post»-knapp øverst i det marineblå sidepanelet.
+    private var brandHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 9) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 30, height: 30)
+                Text("SentIQ")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(Theme.navyText)
+                Spacer()
+            }
+            Button { store.compose() } label: {
+                Label("Ny e-post", systemImage: "square.and.pencil")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(Capsule().fill(LinearGradient(colors: [Theme.sentiqGreen, Theme.sentiqGreenDark],
+                                                              startPoint: .top, endPoint: .bottom)))
+                    .shadow(color: Theme.sentiqGreen.opacity(0.35), radius: 6, y: 2)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Skriv en ny e-post (⌘N)")
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
+    }
+
+    /// Kontoen som er i bruk, med tannhjul for Innstillinger, nederst i sidepanelet.
+    private var accountFooter: some View {
+        HStack(spacing: 10) {
+            SenderAvatar(name: store.account?.label ?? "?", size: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(store.account?.label ?? "Ingen konto")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(Theme.navyText)
+                    .lineLimit(1)
+                HStack(spacing: 3) {
+                    Image(systemName: "lock.fill").font(.system(size: 8)).foregroundColor(Theme.sentiqGreen)
+                    Text(store.account?.email ?? "")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Theme.navyMuted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 4)
+            Button { openSettingsWindow() } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.navyIcon)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Innstillinger (⌘,)")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+        .help("Sikker forbindelse til \(store.account?.imapHost ?? "serveren") (TLS)")
     }
 
     // MARK: Visninger
@@ -424,7 +499,7 @@ struct FolderPane: View {
         let counts = store.smartViewCounts
         Text("Visninger")
             .font(.system(size: 11, weight: .semibold))
-            .foregroundColor(Theme.muted)
+            .foregroundColor(muted)
             .padding(.leading, 10).padding(.top, 2).padding(.bottom, 2)
         ForEach(SmartView.allCases) { sv in
             FolderRow(icon: sv.icon, title: sv.title,
@@ -501,7 +576,7 @@ struct FolderPane: View {
                 if all.isEmpty {
                     Text("Henter mapper …")
                         .font(.system(size: 12))
-                        .foregroundColor(Theme.muted)
+                        .foregroundColor(muted)
                         .padding(.leading, 22).padding(.vertical, 4)
                 }
                 ForEach(main) { f in
@@ -529,7 +604,7 @@ struct FolderPane: View {
                                 .font(.system(size: 12, weight: .semibold))
                             Spacer()
                         }
-                        .foregroundColor(Theme.muted)
+                        .foregroundColor(muted)
                         .padding(.top, 12).padding(.bottom, 3)
                         .contentShape(Rectangle())
                     }
@@ -609,7 +684,7 @@ struct FolderPane: View {
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(.system(size: 14))
-                .foregroundColor(Theme.neutralText)
+                .foregroundColor(subtle)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -653,6 +728,7 @@ private struct AccountHeaderRow: View {
     let unread: Int
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.navySidebar) private var navy
 
     var body: some View {
         Button(action: action) {
@@ -660,12 +736,12 @@ private struct AccountHeaderRow: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .foregroundColor(Theme.muted)
+                    .foregroundColor(navy ? Theme.navyMuted : Theme.muted)
                     .frame(width: 14)
                 SenderAvatar(name: account.label, size: 20)
                 Text(account.email)
                     .font(.system(size: 12, weight: active ? .semibold : .regular))
-                    .foregroundColor(active ? .primary : Theme.neutralText)
+                    .foregroundColor(navy ? (active ? Theme.navyText : Theme.navyIcon) : (active ? .primary : Theme.neutralText))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -674,7 +750,7 @@ private struct AccountHeaderRow: View {
                 }
             }
             .padding(.horizontal, 4).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Theme.hover : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? (navy ? Theme.navyHover : Theme.hover) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -685,12 +761,25 @@ private struct AccountHeaderRow: View {
 
 private struct CountBadge: View {
     let count: Int
+    /// I det marineblå sidepanelet er merket grønt for valgt mappe og dempet for de andre.
+    var highlight = true
+    @Environment(\.navySidebar) private var navy
+
     var body: some View {
         Text("\(count)")
             .font(.system(size: 10.5, weight: .bold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill(Theme.accent))
+            .foregroundColor(navy && !highlight ? Theme.navyIcon : .white)
+            .padding(.horizontal, navy ? 7 : 6).padding(.vertical, navy ? 2 : 1)
+            .background(Capsule().fill(navy ? (highlight ? Theme.sentiqGreen : Theme.navyBadge) : Theme.accent))
+    }
+}
+
+/// Sant inne i det marineblå sidepanelet (utseendet «SentIQ»).
+private struct NavySidebarKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var navySidebar: Bool {
+        get { self[NavySidebarKey.self] }
+        set { self[NavySidebarKey.self] = newValue }
     }
 }
 
@@ -705,6 +794,7 @@ struct FolderRow: View {
     var onDisclosure: () -> Void = {}
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.navySidebar) private var navy
 
     var body: some View {
         HStack(spacing: 0) {
@@ -713,7 +803,7 @@ struct FolderRow: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .bold))
                         .rotationEffect(.degrees(open ? 90 : 0))
-                        .foregroundColor(Theme.muted)
+                        .foregroundColor(navy ? Theme.navyMuted : Theme.muted)
                         .frame(width: 14, height: 22)
                         .contentShape(Rectangle())
                 }
@@ -727,18 +817,24 @@ struct FolderRow: View {
                     Image(systemName: icon)
                         .font(.system(size: 12.5))
                         .frame(width: 20)
-                        .foregroundColor(selected ? Theme.accent : Theme.neutralText)
+                        .foregroundColor(navy ? (selected ? Theme.navyText : Theme.navyIcon) : (selected ? Theme.accent : Theme.neutralText))
                     Text(title)
                         .fontWeight(selected ? .semibold : .regular)
-                        .foregroundColor(selected ? Theme.accent : .primary)
+                        .foregroundColor(navy ? Theme.navyText : (selected ? Theme.accent : .primary))
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    if count > 0 { CountBadge(count: count) }
+                    if count > 0 { CountBadge(count: count, highlight: selected) }
                 }
-                .font(.system(size: 12.5))
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 6)
-                    .fill(selected ? Theme.accentSoft : (hovering ? Theme.hover : Color.clear)))
+                .font(.system(size: navy ? 13 : 12.5))
+                .padding(.horizontal, 8).padding(.vertical, navy ? 6 : 5)
+                .background(RoundedRectangle(cornerRadius: navy ? 8 : 6)
+                    .fill(navy ? (selected ? Theme.navyRaised : (hovering ? Theme.navyHover : Color.clear))
+                               : (selected ? Theme.accentSoft : (hovering ? Theme.hover : Color.clear))))
+                .overlay(alignment: .leading) {
+                    if navy && selected {
+                        Capsule().fill(Theme.sentiqGreen).frame(width: 3).padding(.vertical, 5)
+                    }
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -766,7 +862,7 @@ struct MessageListPane: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.listTitle)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: AppDesign.current.navySidebar ? 20 : 15, weight: .bold))
                         .lineLimit(1)
                     Text(unreadInFolder == 0 ? "Ingen uleste" : (unreadInFolder == 1 ? "1 ulest" : "\(unreadInFolder) uleste"))
                         .font(.system(size: 11))

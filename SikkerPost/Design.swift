@@ -21,6 +21,8 @@ enum AppDesign: String, CaseIterable, Identifiable {
     case outlook
     /// Mørkt dashbord med oransje aksent (AI-oversikten).
     case glod
+    /// Marineblått sidepanel med SentIQ-logo, grønn «Ny e-post»-knapp og lyst arbeidsområde.
+    case sentiq
 
     var id: String { rawValue }
 
@@ -35,6 +37,7 @@ enum AppDesign: String, CaseIterable, Identifiable {
         case .natt: return "Natt kompakt"
         case .outlook: return "Outlook"
         case .glod: return "Glød (mørk, oransje)"
+        case .sentiq: return "SentIQ (marineblå)"
         }
     }
 
@@ -43,7 +46,7 @@ enum AppDesign: String, CaseIterable, Identifiable {
     var iconStyle: IconStyle {
         switch self {
         case .ren, .skog, .sand, .klassisk: return .labelsBelow
-        case .tett, .outlook, .glod: return .labelsBeside
+        case .tett, .outlook, .glod, .sentiq: return .labelsBeside
         case .mork, .natt: return .iconsOnly
         }
     }
@@ -56,6 +59,8 @@ enum AppDesign: String, CaseIterable, Identifiable {
     var showsAvatars: Bool { self != .klassisk }
     /// Valgt rad helt farget med hvit tekst (ellers myk farge).
     var solidSelection: Bool { self == .klassisk }
+    /// Mørkt marineblått sidepanel med logo, «Ny e-post»-knapp og konto nederst.
+    var navySidebar: Bool { self == .sentiq }
     var forcedDark: Bool { self == .mork || self == .natt || self == .glod }
 
     static let key = "design.v1"

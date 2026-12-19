@@ -27,6 +27,7 @@ struct OverviewPanel: View {
                     .buttonStyle(.borderless)
                     .help("Skjul oversikten (⌥⌘6)")
                 }
+                if AppDesign.current.navySidebar { IntelligenceCard() }
                 if inbox { inboxCard } else { folderNote }
                 weekCard
                 if inbox { categoriesCard }
@@ -419,5 +420,82 @@ struct SpamSpeedometer: View {
             p.addArc(center: center, radius: r, startAngle: .degrees(360 * from), endAngle: .degrees(360 * to), clockwise: false)
         }
         .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .butt))
+    }
+}
+
+/// «SentIQ Intelligence» øverst i oversikten (utseendet «SentIQ»): kort oppsummering av e-posten
+/// som er åpen, laget på Mac-en (ingenting sendes ut), og snarveier til vanlige handlinger.
+struct IntelligenceCard: View {
+    @EnvironmentObject var store: MailStore
+
+    var body: some View {
+        let m = store.selection.count <= 1 ? store.currentMessage : nil
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(Theme.aiAccent)
+                Text("SentIQ Intelligence").font(.system(size: 14, weight: .bold))
+            }
+            Text("AI-oppsummering").font(.system(size: 12, weight: .semibold))
+            Text(summary(m))
+                .font(.system(size: 11.5))
+                .foregroundColor(m == nil ? Theme.neutralText : .primary)
+                .lineLimit(6)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.aiAccent.opacity(0.09)))
+                .help("Laget på Mac-en av de viktigste setningene. Ingenting sendes ut.")
+            VStack(alignment: .leading, spacing: 2) {
+                action("Svar", icon: "arrowshape.turn.up.left", disabled: m == nil) { store.reply() }
+                action("Svar alle", icon: "arrowshape.turn.up.left.2", disabled: m == nil) { store.replyAll() }
+                action("Påminn meg i morgen", icon: "checklist", disabled: m == nil) {
+                    guard let m else { return }
+                    let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+                    let nine = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+                    store.remind(about: m, at: nine)
+                }
+                action("Arkiver", icon: "archivebox",
+                       disabled: m == nil || store.folder(.archive) == nil || store.selectedFolder.kind == .archive) {
+                    Task { await store.archiveCurrent() }
+                }
+                action("Spør AI-assistenten", icon: "wand.and.stars", disabled: false) { store.showAssistant = true }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.aiSoft))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.aiAccent.opacity(0.18)))
+    }
+
+    private func summary(_ m: MessageBody?) -> String {
+        guard let m else { return "Velg en e-post, så vises en kort oppsummering her." }
+        // Oppsummeringen huskes, så den ikke lages på nytt hver gang panelet tegnes.
+        let key = m.messageID.isEmpty ? m.subject + (m.date?.description ?? "") : m.messageID
+        if let hit = Self.cache[key] { return hit }
+        let text = m.plainText ?? HTMLText.strip(m.html ?? "")
+        let s = LocalSummarizer.summarize(text, count: 2)
+        let result = s.isEmpty ? (m.subject.isEmpty ? "Ingen tekst å oppsummere." : m.subject) : s
+        if Self.cache.count > 200 { Self.cache.removeAll() }
+        Self.cache[key] = result
+        return result
+    }
+    private static var cache: [String: String] = [:]
+
+    private func action(_ title: String, icon: String, disabled: Bool, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 12)).frame(width: 18)
+                    .foregroundColor(disabled ? Theme.muted : Theme.aiAccent)
+                Text(title).font(.system(size: 12))
+                    .foregroundColor(disabled ? Theme.muted : .primary)
+                Spacer()
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
     }
 }

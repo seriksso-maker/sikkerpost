@@ -297,14 +297,16 @@ struct ListFilterChips: View {
     }
 
     private func chip(_ title: String, icon: String? = nil, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        // «SentIQ»: valgt filter er helt grønt med hvit tekst, de andre hvite piller med kant.
+        let solid = AppDesign.current.navySidebar
+        return Button(action: action) {
             HStack(spacing: 3) {
                 if let icon { Image(systemName: icon).font(.system(size: 9.5, weight: .semibold)) }
                 Text(title).font(.system(size: 11.5, weight: on ? .semibold : .regular))
             }
-            .foregroundColor(on ? Theme.accentText : Theme.neutralText)
-            .padding(.horizontal, 10).padding(.vertical, 3)
-            .background(Capsule().fill(on ? Theme.accentSoft : Color.clear))
+            .foregroundColor(on ? (solid ? .white : Theme.accentText) : (solid ? .primary : Theme.neutralText))
+            .padding(.horizontal, solid ? 12 : 10).padding(.vertical, solid ? 5 : 3)
+            .background(Capsule().fill(on ? (solid ? Theme.accent : Theme.accentSoft) : (solid ? Theme.card : Color.clear)))
             .overlay(Capsule().stroke(on ? Theme.accent : Theme.line, lineWidth: 1))
             .contentShape(Capsule())
         }
