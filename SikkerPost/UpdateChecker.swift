@@ -69,13 +69,27 @@ final class UpdateChecker: ObservableObject {
     /// Ligger appen fortsatt som f.eks. «MailPulse.app» på disken (etter oppdatering fra en eldre versjon)?
     var needsRename: Bool {
         let url = Bundle.main.bundleURL
-        return Self.oldAppNames.contains(url.lastPathComponent)
-            && !url.path.contains("/AppTranslocation/")
-            && FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/SentIQUpdater.app").path)
+        guard Self.oldAppNames.contains(url.lastPathComponent),
+              !url.path.contains("/AppTranslocation/"),
+              FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Helpers/SentIQUpdater.app").path)
+        else { return false }
+        // Mac-disker skiller ikke store/små bokstaver, og macOS kan starte appen med den gamle skrivemåten
+        // («SENTIQ.app») selv etter at mappen heter «SentIQ.app». Se på det faktiske navnet på disken.
+        if url.lastPathComponent.lowercased() == "sentiq.app",
+           let names = try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path),
+           names.contains("SentIQ.app") {
+            return false
+        }
+        // Spør høyst én gang per versjon, så appen aldri kan havne i en løkke med omstarter.
+        return UserDefaults.standard.integer(forKey: Self.renameAskedKey) != currentBuild
     }
 
+    private static let renameAskedKey = "renameAsked.v1"
+
     func checkRename() {
-        if needsRename { showRenamePrompt = true }
+        guard needsRename else { return }
+        UserDefaults.standard.set(currentBuild, forKey: Self.renameAskedKey)
+        showRenamePrompt = true
     }
 
     /// Lar hjelpeprogrammet gi programfilen nytt navn (SentIQ.app) og starte appen på nytt.
