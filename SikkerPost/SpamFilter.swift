@@ -240,11 +240,6 @@ final class SpamFilter: ObservableObject {
         saveSenders()
     }
 
-    func unallow(_ address: String) {
-        allowedSenders.remove(address)
-        saveSenders()
-    }
-
     /// Glemmer alt filteret har lært (avsenderlistene også).
     func reset() {
         tokens = [:]

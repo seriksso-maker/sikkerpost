@@ -18,7 +18,7 @@ enum MessageWindows {
                               backing: .buffered, defer: false)
         window.title = subject.isEmpty ? "(uten emne)" : subject
         window.isReleasedWhenClosed = false
-        window.identifier = NSUserInterfaceItemIdentifier("smail.message")
+        window.identifier = NSUserInterfaceItemIdentifier("mailpulse.message")
         window.minSize = NSSize(width: 560, height: 420)
 
         let view = MessageWindowView(uid: uid, folder: folder, close: { [weak window] in window?.close() })

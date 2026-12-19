@@ -28,9 +28,17 @@ final class MailStore: ObservableObject {
     @Published var unreadCounts: [String: Int] = [:]
     @Published var messages: [MessageSummary] = [] {
         didSet {
-            threads = MessageThreads.build(messages)
-            messageIndex = Dictionary(messages.enumerated().map { ($1.uid, $0) }, uniquingKeysWith: { a, _ in a })
+            // Bare flagg endret (lest, stjerne, besvart)? Da er samtalene, oppslaget og
+            // sikkerhetsvurderingene de samme, og trenger ikke regnes ut på nytt.
+            let sameMessages = oldValue.count == messages.count
+                && zip(oldValue, messages).allSatisfy { $0.uid == $1.uid && $0.messageID == $1.messageID && $0.from == $1.from }
+            if !sameMessages {
+                threads = MessageThreads.build(messages)
+                messageIndex = Dictionary(messages.enumerated().map { ($1.uid, $0) }, uniquingKeysWith: { a, _ in a })
+            }
+            let keptAssessments = assessmentCache
             invalidateListCaches()
+            if sameMessages { assessmentCache = keptAssessments }
             rememberFolderList()
         }
     }
@@ -50,6 +58,10 @@ final class MailStore: ObservableObject {
     var folderMessages: [String: [MessageSummary]] = [:]
     /// Henting på forhånd av e-postene rundt den som er åpen.
     var prefetchTask: Task<Void, Never>?
+    /// Utsatt oppdatering av antall uleste per konto (se scheduleCountRefresh).
+    var countRefreshTasks: [String: Task<Void, Never>] = [:]
+    /// Ekstra e-post i samtaler (egne svar fra Sendt/«Alle e-poster»), så de ikke hentes ved hvert klikk.
+    var conversationExtras: [String: (date: Date, folder: String, list: [MessageSummary])] = [:]
     /// Oppdatering av de andre kontoene som kjører i bakgrunnen.
     var otherAccountsTask: Task<Void, Never>?
     /// Samtalene i lista (bygges på nytt når lista endres).
@@ -98,7 +110,11 @@ final class MailStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var showCompose = false
     @Published var showAssistant = false
-    @Published var draft = OutgoingDraft()
+    /// Utkastet i skrivevinduet. Lagres i DraftModel, så bare skrivevinduet tegnes på nytt mens du skriver.
+    var draft: OutgoingDraft {
+        get { DraftModel.shared.draft }
+        set { DraftModel.shared.draft = newValue }
+    }
     @Published var searchText = ""
     @Published var unreadOnly = false
     /// Adresser du har sendt e-post til. Hentes fra «Sendte elementer» og holdes bare i minnet.
@@ -303,7 +319,8 @@ final class MailStore: ObservableObject {
         }
         let results = await withTaskGroup(of: (String, [MailFolder]?, [String: Int])?.self) { group in
             for (a, pw) in others {
-                group.addTask { await Self.folderStatus(account: a, password: pw) }
+                let known = folderCache[a.email] ?? []
+                group.addTask { await Self.folderStatus(account: a, password: pw, known: known) }
             }
             var out: [(String, [MailFolder]?, [String: Int])] = []
             for await r in group { if let r { out.append(r) } }
@@ -322,10 +339,12 @@ final class MailStore: ObservableObject {
     }
 
     /// Mappene og antall uleste i hver mappe for én konto (kjøres utenfor hovedtråden).
-    nonisolated static func folderStatus(account a: Account, password: String) async -> (String, [MailFolder]?, [String: Int])? {
+    /// Mappelista hentes bare når vi ikke har den fra før (den endres sjelden).
+    nonisolated static func folderStatus(account a: Account, password: String, known: [MailFolder] = []) async -> (String, [MailFolder]?, [String: Int])? {
         guard let client = try? await IMAPClient.connect(account: a, password: password) else { return nil }
-        let list = try? await client.listFolders()
-        let paths = (list?.isEmpty == false ? list! : [.inbox]).map(\.path)
+        var list: [MailFolder]? = known
+        if known.isEmpty { list = try? await client.listFolders() }
+        let paths = MailFolder.countable(list?.isEmpty == false ? list! : [.inbox])
         let perFolder = (try? await client.unseenCounts(paths)) ?? [:]
         await client.logout()
         return (a.email, list, perFolder)
@@ -355,7 +374,7 @@ final class MailStore: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            let client = try await IMAPClient.connect(account: account, password: try password())
+            let client = try await IMAPClient.connect(account: account, password: try password(), mailbox: selectedFolder.path)
             // Byttet brukeren konto mens vi koblet til, gjelder ikke svaret lenger.
             guard self.account == account else { await client.logout(); return }
             if !loadedFolders, let list = try? await client.listFolders(), !list.isEmpty {
@@ -370,14 +389,17 @@ final class MailStore: ObservableObject {
             if let filter = aiFilter, filter.folder == folderPath {
                 list = try await client.fetchSummaries(mailbox: folderPath, uids: Array(filter.uids.sorted().suffix(500)))
             } else {
-                list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount)
+                // Har vi lista fra før, hentes bare flagg og det som er nytt.
+                let known = folderMessages[folderKey(account.email, folderPath)] ?? []
+                list = try await client.fetchRecent(mailbox: folderPath, count: fetchCount, known: known)
             }
             guard self.account == account else { await client.logout(); return }
             for i in list.indices {
                 list[i].accountEmail = account.email
                 list[i].folderPath = folderPath
             }
-            if selectedFolder.path == folderPath && !unified {
+            // Uendret liste (vanlig ved «Hent ny post») skal ikke tegne alt på nytt.
+            if selectedFolder.path == folderPath && !unified && messages != list {
                 messages = list
             }
             await updateUnreadCounts(using: client)
@@ -590,7 +612,6 @@ final class MailStore: ObservableObject {
 
     // MARK: - Flytte
 
-    var canArchive: Bool { folder(.archive) != nil && selectedFolder.kind == .inbox }
     var canMoveToJunk: Bool { folder(.junk) != nil && selectedFolder.kind != .junk }
 
     func deleteCurrent() async { await delete(uids: actionUIDs) }

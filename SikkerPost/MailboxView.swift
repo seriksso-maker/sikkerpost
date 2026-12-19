@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 /// Hovedvinduet: sidepanel med mapper til venstre, og til høyre søk og knapper øverst,
@@ -127,7 +128,6 @@ private struct KeyboardShortcuts: View {
 
 struct TopBar: View {
     @EnvironmentObject var store: MailStore
-    @FocusState private var searchFocused: Bool
     @AppStorage(Panels.contact) private var showContactPanel = true
     @AppStorage(AppDesign.iconRowKey) private var showIconRow = true
     @AppStorage(AppDesign.key) private var designRaw = AppDesign.ren.rawValue
@@ -756,7 +756,9 @@ struct MessageListPane: View {
 
     private var unreadInFolder: Int {
         if store.unified { return store.allInboxesUnread }
-        return store.selectedFolder.kind == .inbox ? store.inboxUnread : (store.unreadCounts[store.selectedFolder.path] ?? 0)
+        if store.selectedFolder.kind == .inbox { return store.inboxUnread }
+        // Mapper som ikke telles på serveren (Sendt, Papirkurv, arkiv …): tell det som er lastet inn.
+        return store.unreadCounts[store.selectedFolder.path] ?? store.messages.lazy.filter { !$0.seen }.count
     }
 
     var body: some View {
@@ -810,14 +812,18 @@ struct MessageListPane: View {
                                            snoozedUntil: store.snoozedUntil(msg),
                                            priority: showPriority ? store.priority(of: msg) : nil,
                                            reminder: FollowUpStore.shared.item(for: msg.messageID)?.due)
+                                    .equatable()   // rader som ikke er endret, tegnes ikke på nytt
                                     .id(msg.uid)
-                                    .onTapGesture(count: 2) {
-                                        store.selection = [msg.uid]
-                                        store.selectedUID = msg.uid
-                                        MessageWindows.open(uid: msg.uid, subject: msg.subject,
-                                                            folder: store.selectedFolder, store: store)
-                                    }
+                                    // Én trykk-handling som ser på klikktallet selv. Med to separate (count: 2 og 1)
+                                    // venter SwiftUI på dobbeltklikk-tiden før et vanlig klikk virker, og lista føles treg.
                                     .onTapGesture {
+                                        if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                                            store.selection = [msg.uid]
+                                            store.selectedUID = msg.uid
+                                            MessageWindows.open(uid: msg.uid, subject: msg.subject,
+                                                                folder: store.selectedFolder, store: store)
+                                            return
+                                        }
                                         store.click(msg.uid)
                                         if store.openInWindow, store.selection.count == 1 {
                                             MessageWindows.open(uid: msg.uid, subject: msg.subject,
@@ -851,6 +857,16 @@ struct MessageListPane: View {
             }
         }
         .background(Theme.canvas)
+    }
+}
+
+/// Raden tegnes bare på nytt når noe av det den viser er endret (ikke ved hver endring i appen).
+extension MessageRow: Equatable {
+    static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.message == b.message && a.assessment == b.assessment && a.showRecipient == b.showRecipient
+            && a.selected == b.selected && a.threadCount == b.threadCount && a.people == b.people
+            && a.accountTag == b.accountTag && a.snoozedUntil == b.snoozedUntil
+            && a.priority == b.priority && a.reminder == b.reminder
     }
 }
 
@@ -1165,7 +1181,7 @@ struct MessageDetailView: View {
 
     private var showImagesBanner: Bool {
         !plainTextOnly && message.html != nil && !imagesAllowed
-            && Safety.blockedRemoteContent(in: message.html) > 0
+            && MessageAnalysis.blockedImages(in: message) > 0
     }
 
     var body: some View {
@@ -1360,7 +1376,7 @@ struct MessageDetailView: View {
                 .id(imagesAllowed)
         } else {
             ScrollView {
-                Text(message.plainText ?? HTMLText.strip(message.html ?? ""))
+                Text(MessageAnalysis.text(of: message))
                     .font(.system(size: 13.5))
                     .lineSpacing(3)
                     .textSelection(.enabled)
@@ -1372,7 +1388,7 @@ struct MessageDetailView: View {
     }
 
     private var footer: some View {
-        let blocked = Safety.blockedRemoteContent(in: message.html)
+        let blocked = MessageAnalysis.blockedImages(in: message)
         let imagesText = blocked == 0 ? "Ingen sporing funnet"
             : (imagesAllowed ? "Bilder lastet ned" : "\(blocked) eksterne bilder blokkert")
         return HStack(spacing: 16) {

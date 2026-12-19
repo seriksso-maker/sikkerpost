@@ -29,9 +29,11 @@ actor IMAPClient {
 
     /// Gir en innlogget forbindelse: en ledig fra bassenget hvis det finnes en som virker, ellers en ny.
     /// Kall `logout()` når du er ferdig, så kan den brukes om igjen.
-    static func connect(account: Account, password: String) async throws -> IMAPClient {
+    /// `mailbox`: mappen som skal brukes. Har bassenget en forbindelse som allerede står i den mappen,
+    /// velges den, så slipper vi en ny SELECT (tregt i store Gmail-mapper som «Alle e-poster»).
+    static func connect(account: Account, password: String, mailbox: String? = nil) async throws -> IMAPClient {
         let key = poolKey(account: account, password: password)
-        while let client = await IMAPPool.shared.take(key) {
+        while let client = await IMAPPool.shared.take(key, mailbox: mailbox) {
             if await client.stillAlive() { return client }
             client.forceClose()
         }
@@ -107,7 +109,7 @@ actor IMAPClient {
     func logout() async {
         if let poolKey, !conn.broken {
             idleSince = Date()
-            await IMAPPool.shared.put(self, key: poolKey)
+            await IMAPPool.shared.put(self, key: poolKey, mailbox: selected?.mailbox)
             return
         }
         await reallyLogout()
@@ -123,7 +125,8 @@ actor IMAPClient {
     /// NOOP tar også imot meldinger serveren har sendt mens den lå ledig.
     func stillAlive() async -> Bool {
         guard !conn.broken else { return false }
-        if Date().timeIntervalSince(idleSince) < 2 { return true }
+        // Nylig brukt: hopp over NOOP (sparer en rundtur per klikk). Etter dvale er det alltid lenger enn dette.
+        if Date().timeIntervalSince(idleSince) < 30 { return true }
         do {
             _ = try await command("NOOP", timeout: 8)
             return !conn.broken
@@ -134,11 +137,6 @@ actor IMAPClient {
 
     nonisolated var isBroken: Bool { conn.broken }
 
-    /// Velger innboksen og returnerer antall meldinger.
-    func selectInbox() async throws -> Int {
-        try await select("INBOX", readOnly: false)
-    }
-
     /// Velger en mappe. `readOnly` (EXAMINE) endrer ingenting på serveren.
     func select(_ mailbox: String, readOnly: Bool) async throws -> Int {
         selected = nil
@@ -146,7 +144,11 @@ actor IMAPClient {
         selected = (mailbox, readOnly)
         // Den siste EXISTS gjelder (en gjenbrukt forbindelse kan ha eldre beskjeder først).
         var exists = 0
+        lastUIDValidity = nil
         for r in responses {
+            if let range = r.text.range(of: "[UIDVALIDITY ", options: .caseInsensitive) {
+                lastUIDValidity = UInt32(r.text[range.upperBound...].prefix { $0.isNumber })
+            }
             let parts = r.text.split(separator: " ")
             if parts.count >= 3, parts[0] == "*", parts[2].uppercased() == "EXISTS", let n = Int(parts[1]) {
                 exists = n
@@ -163,12 +165,59 @@ actor IMAPClient {
     }
 
     /// Henter avsender/emne/dato for de nyeste `count` meldingene i en mappe.
-    func fetchRecent(mailbox: String = "INBOX", count: Int) async throws -> [MessageSummary] {
-        let exists = try await select(mailbox, readOnly: true)
+    ///
+    /// `known`: lista vi har fra før i denne mappen. Da hentes bare flaggene (lest, stjerne …) for alle,
+    /// og hele oversikten bare for e-post som er ny. Det er mye mindre data enn å hente alt på nytt.
+    /// Mappen åpnes for skriving (SELECT), så det ikke trengs en ny SELECT når en e-post åpnes etterpå.
+    func fetchRecent(mailbox: String = "INBOX", count: Int, known: [MessageSummary] = []) async throws -> [MessageSummary] {
+        let exists = try await select(mailbox, readOnly: false)
         guard exists > 0 else { return [] }
         let start = max(1, exists - count + 1)
-        let responses = try await command("FETCH \(start):\(exists) \(summaryItems)")
-        return Self.parseSummaries(responses)
+        let validityKey = "\(poolKey ?? "")|\(mailbox)"
+        let sameValidity = Self.validityStore.swap(validityKey, lastUIDValidity)
+        guard !known.isEmpty, sameValidity else {
+            let responses = try await command("FETCH \(start):\(exists) \(summaryItems)")
+            return Self.parseSummaries(responses)
+        }
+        var flags: [UInt32: (seen: Bool, flagged: Bool, answered: Bool)] = [:]
+        for r in try await command("FETCH \(start):\(exists) (UID FLAGS)") where r.text.contains(" FETCH (") {
+            guard let uid = Self.number(after: "UID ", in: r.text) else { continue }
+            flags[uid] = (r.text.range(of: "\\Seen", options: .caseInsensitive) != nil,
+                          r.text.range(of: "\\Flagged", options: .caseInsensitive) != nil,
+                          r.text.range(of: "\\Answered", options: .caseInsensitive) != nil)
+        }
+        let byUID = Dictionary(known.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
+        let missing = flags.keys.filter { byUID[$0] == nil }
+        var result: [MessageSummary] = []
+        for chunk in Self.chunks(missing.sorted()) {
+            result += Self.parseSummaries(try await command("UID FETCH \(chunk) \(summaryItems)"))
+        }
+        for (uid, f) in flags {
+            guard var m = byUID[uid] else { continue }
+            m.seen = f.seen
+            m.flagged = f.flagged
+            m.answered = f.answered
+            result.append(m)
+        }
+        return result.sorted { $0.uid > $1.uid }
+    }
+
+    /// UIDVALIDITY fra siste SELECT/EXAMINE. Endres den, betyr de gamle UID-ene noe annet.
+    private var lastUIDValidity: UInt32?
+
+    /// Husker UIDVALIDITY per konto og mappe på tvers av forbindelser.
+    private static let validityStore = ValidityStore()
+
+    final class ValidityStore: @unchecked Sendable {
+        private var values: [String: UInt32] = [:]
+        private let lock = NSLock()
+        /// Lagrer ny verdi og sier om den var lik den forrige.
+        func swap(_ key: String, _ value: UInt32?) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            let old = values[key]
+            values[key] = value
+            return value != nil && old == value
+        }
     }
 
     /// Henter oversikten (avsender, emne, dato …) for bestemte e-poster, f.eks. treff fra et søk.
@@ -316,15 +365,6 @@ actor IMAPClient {
             pendingCount = nil
         }
         return result
-    }
-
-    /// Antall uleste meldinger i en mappe (uten å åpne den).
-    func unseenCount(_ mailbox: String) async throws -> Int {
-        let responses = try await command("STATUS \(quote(mailbox)) (UNSEEN)")
-        for r in responses where r.text.uppercased().contains("UNSEEN") {
-            if let n = Self.number(after: "UNSEEN ", in: r.text.uppercased()) { return Int(n) }
-        }
-        return 0
     }
 
     // MARK: - Ny e-post i sanntid (IDLE), utkast (APPEND)

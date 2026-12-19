@@ -44,20 +44,37 @@ struct SafeHTMLView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.webView = web
 
-        WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: allowRemoteImages ? "SikkerPostAllowImages" : "SikkerPostBlockRemote",
-            encodedContentRuleList: allowRemoteImages ? Self.allowImagesRules : Self.blockRules
-        ) { list, _ in
-            DispatchQueue.main.async {
-                if let list { web.configuration.userContentController.add(list) }
-                coordinator.rulesReady = true
-                coordinator.loadPending()
+        let identifier = allowRemoteImages ? "SikkerPostAllowImages" : "SikkerPostBlockRemote"
+        if let list = Self.compiledRules[identifier] {
+            // Reglene er laget før: e-posten kan vises med en gang.
+            web.configuration.userContentController.add(list)
+            coordinator.rulesReady = true
+        } else {
+            WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: identifier,
+                encodedContentRuleList: allowRemoteImages ? Self.allowImagesRules : Self.blockRules
+            ) { list, _ in
+                DispatchQueue.main.async {
+                    if let list {
+                        Self.compiledRules[identifier] = list
+                        web.configuration.userContentController.add(list)
+                    }
+                    coordinator.rulesReady = true
+                    coordinator.loadPending()
+                }
             }
         }
         return web
     }
 
+    /// Ferdig kompilerte blokkeringsregler. Før ble de kompilert på nytt for hver e-post som ble åpnet.
+    private static var compiledRules: [String: WKContentRuleList] = [:]
+
     func updateNSView(_ web: WKWebView, context: Context) {
+        // Samme e-post som sist: ikke bygg dokumentet på nytt (lesefeltet tegnes ofte).
+        let input = context.coordinator.lastInput
+        if input?.allow == allowRemoteImages, input?.html == html { return }
+        context.coordinator.lastInput = (html, allowRemoteImages)
         let doc = """
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
         <meta name="referrer" content="no-referrer">
@@ -73,6 +90,7 @@ struct SafeHTMLView: NSViewRepresentable {
         weak var webView: WKWebView?
         var rulesReady = false
         var pendingHTML: String?
+        var lastInput: (html: String, allow: Bool)?
         private var loadedHTML: String?
 
         func loadPending() {

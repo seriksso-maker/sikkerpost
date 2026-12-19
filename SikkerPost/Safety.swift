@@ -14,7 +14,7 @@ enum AuthStatus {
     case pass, fail, none
 }
 
-struct SafetyAssessment {
+struct SafetyAssessment: Equatable {
     let level: TrustLevel
     let auth: AuthStatus
     /// Forklaringer i klartekst når e-posten er mistenkelig.
@@ -102,17 +102,21 @@ enum Safety {
         return .none
     }
 
+    /// Regulære uttrykk lages én gang (det er tregt å lage dem for hver e-post).
+    private static let remoteContentRegex = try? NSRegularExpression(
+        pattern: #"(<img[^>]*\ssrc\s*=\s*["']?\s*(https?:)?//)|(url\(\s*["']?\s*(https?:)?//)"#, options: [.caseInsensitive])
+    private static let addressRegex = try? NSRegularExpression(
+        pattern: #"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+"#)
+
     /// Antall bilder og andre ting fra internett som ble stoppet (ofte sporingspiksler).
     static func blockedRemoteContent(in html: String?) -> Int {
         guard let html, !html.isEmpty else { return 0 }
-        let pattern = #"(<img[^>]*\ssrc\s*=\s*["']?\s*(https?:)?//)|(url\(\s*["']?\s*(https?:)?//)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return 0 }
+        guard let regex = remoteContentRegex else { return 0 }
         return regex.numberOfMatches(in: html, range: NSRange(html.startIndex..., in: html))
     }
 
     static func emailAddresses(in text: String) -> Set<String> {
-        let pattern = #"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let regex = addressRegex else { return [] }
         var result = Set<String>()
         for m in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             if let r = Range(m.range, in: text) { result.insert(text[r].lowercased()) }

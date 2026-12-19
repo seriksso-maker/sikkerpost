@@ -76,10 +76,6 @@ enum SmartView: String, CaseIterable, Identifiable {
 enum Triage {
     static let badgesKey = "triage.badges.v1"
 
-    static var badgesEnabled: Bool {
-        (UserDefaults.standard.object(forKey: badgesKey) as? Bool) ?? true
-    }
-
     static let urgentWords = ["haster", "hastesak", "viktig", "urgent", "asap", "snarest", "straks", "frist", "deadline",
                               "umiddelbart", "purring", "inkasso", "siste frist", "betalingspåminnelse", "action required",
                               "handling kreves", "innen i dag", "innen fredag", "innen mandag", "i dag", "i morgen",

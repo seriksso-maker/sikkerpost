@@ -83,14 +83,17 @@ struct RootView: View {
             }
         }
         .task {
-            // Kort oppstartsbilde: e-posten hentes i bakgrunnen imens, så appen er klar når bildet forsvinner.
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            // Kort oppstartsbilde: e-posten hentes i bakgrunnen imens. Det forsvinner så snart lista er klar
+            // (minst 0,5 s så det rekker å vises, høyst 1,1 s som før).
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            for _ in 0..<6 where store.account != nil && store.messages.isEmpty {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             withAnimation(.easeOut(duration: 0.25)) { showSplash = false }
         }
         .onAppear { AppDesign.applyAppearance(designRaw) }
         .onChange(of: designRaw) { AppDesign.applyAppearance($0) }
         .task {
-            updater.checkRename()
             await updater.check(manual: false)
         }
         .alert("Ny versjon av MailPulse", isPresented: $updater.showUpdatePrompt) {
@@ -99,15 +102,6 @@ struct RootView: View {
         } message: {
             Text("En ny versjon er klar. MailPulse lukkes, oppdateres og åpnes igjen av seg selv. Det tar under ett minutt.")
         }
-        .overlay(
-            Color.clear.alert("SMail heter nå MailPulse", isPresented: $updater.showRenamePrompt) {
-                Button("Start på nytt nå") { updater.finishRename() }
-                Button("Senere", role: .cancel) {}
-            } message: {
-                Text("For å fullføre navnebyttet må appen startes på nytt én gang. Det tar noen sekunder, og innstillingene og passordet ditt beholdes.")
-            }
-            .allowsHitTesting(false)
-        )
         .background(
             Color.clear.alert("Oppdatering", isPresented: Binding(
                 get: { updater.message != nil },

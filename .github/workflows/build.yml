@@ -85,15 +85,6 @@ jobs:
         run: |
           cd build/Build/Products/Release
           ditto -c -k --keepParent MailPulse.app MailPulse.zip
-          # For eldre versjoner som oppdaterer seg selv: SMail ser etter SMail.zip med SMail.app inni,
-          # og SikkerPost etter SikkerPost.zip med SikkerPost.app. Samme app, bare annet mappenavn.
-          # Etter oppdateringen tilbyr appen selv å gi seg nytt navn til MailPulse.app.
-          rm -rf legacy && mkdir legacy
-          for OLD in SMail SikkerPost; do
-            ditto MailPulse.app "legacy/$OLD.app"
-            codesign --verify --deep --strict "legacy/$OLD.app"
-            ditto -c -k --keepParent "legacy/$OLD.app" "$OLD.zip"
-          done
           echo "${{ github.run_number }}" > versjon.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -106,8 +97,8 @@ jobs:
         run: |
           cd build/Build/Products/Release
           gh release delete siste --yes --cleanup-tag || true
-          gh release create siste MailPulse.zip SMail.zip SikkerPost.zip versjon.txt \
+          gh release create siste MailPulse.zip versjon.txt \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease \
             --title "MailPulse – siste versjon" \
-            --notes "Last ned MailPulse.zip, pakk ut og dra MailPulse.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel». (SMail.zip og SikkerPost.zip er den samme appen, for eldre versjoner som oppdaterer seg selv.)"
+            --notes "Last ned MailPulse.zip, pakk ut og dra MailPulse.app til Programmer. Første gang: Systeminnstillinger → Personvern og sikkerhet → «Åpne likevel»."
