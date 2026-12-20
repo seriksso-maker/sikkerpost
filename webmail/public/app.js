@@ -324,6 +324,18 @@ function renderReader(m, k) {
         </div>
         ${safety}
       </div>
+      <div class="mail-actions">
+        <button data-act="reply" title="Svar (r)">↩ Svar</button>
+        <button data-act="replyAll" title="Svar alle (Shift+r)">⇇ Svar alle</button>
+        <button data-act="forward" title="Videresend (f)">↪ Videresend</button>
+        <span class="spacer"></span>
+        <button class="ic" data-act="archive" title="Arkiver">🗄</button>
+        <button class="ic" data-act="delete" title="Slett">🗑</button>
+        <button class="ic" data-act="${isJunk ? 'notspam' : 'spam'}" title="${isJunk ? 'Ikke spam' : 'Søppelpost'}">${isJunk ? '✓' : '⛔'}</button>
+        <button class="ic" data-act="move" title="Flytt til mappe">📁</button>
+        <button class="ic" data-act="toggleSeen" title="Merk som ulest">✉</button>
+        <button class="ic" data-act="toggleFlag" title="Stjerne">☆</button>
+      </div>
       ${remote && !allowImg ? `<div class="imgbar">🖼 Bilder er ikke lastet ned (beskytter mot sporing).
         <button data-img="once">Last ned</button><button data-img="sender">Alltid fra avsender</button><button data-img="domain">Alltid fra @${esc((m.from.address || '').split('@')[1] || '')}</button></div>` : ''}
       <div class="mail-body">${m.html ? '<iframe sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>' : `<pre>${linkify(esc(m.text))}</pre>`}</div>
@@ -351,6 +363,10 @@ function renderReader(m, k) {
     const d = replyDraft(m, false); d.text = `${text}\n\n${d.text}`;
     queueSend(d, () => { $('#quick-text').value = ''; });
   };
+  $('#reader').querySelectorAll('.mail-actions [data-act]').forEach(b => b.onclick = () => {
+    if (b.dataset.act === 'move') { const r = b.getBoundingClientRect(); return moveMenu(targets(), r.left, r.bottom + 4); }
+    doAction(b.dataset.act);
+  });
   $('#reader').querySelectorAll('.ti').forEach(el => el.onclick = () => openMessage(el.dataset.key));
   $('#reader').querySelectorAll('[data-img]').forEach(b => b.onclick = () => {
     const p = store.get('images', { all: false, senders: [], domains: [] });
@@ -403,7 +419,8 @@ function moveMenu(items, x, y) {
   const a = [...accts][0];
   const fs = sortedFolders(S.folders[a] || []).filter(f => f.path !== items[0].folder);
   const r = $('#iconrow [data-act="move"]').getBoundingClientRect();
-  showMenu(x ?? r.left, y ?? r.bottom + 4, fs.map(f => [folderName(f), () => doAction('move', f.path)]));
+  const hidden = !r.width;
+  showMenu(x ?? (hidden ? innerWidth / 2 - 100 : r.left), y ?? (hidden ? 80 : r.bottom + 4), fs.map(f => [folderName(f), () => doAction('move', f.path)]));
 }
 
 let menuEl;
