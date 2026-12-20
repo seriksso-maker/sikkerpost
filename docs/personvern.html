@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personvernerklæring – SentIQ</title>
+<link rel="stylesheet" href="stil.css">
+<link rel="icon" href="ikon.png">
+</head>
+<body>
+<header><div class="innhold">
+  <img src="ikon.png" alt="">
+  <div class="navn">SentIQ<small>E-post for Mac, Android og nett</small></div>
+  <nav><a href="hjelp.html">Hjelp</a><a href="personvern.html" aria-current="page">Personvern</a></nav>
+</div></header>
+<main class="innhold">
+<h1>Personvernerklæring</h1>
+<p class="oppdatert">Gjelder SentIQ for Mac (fra versjon 1.40), SentIQ for Android og SentIQ Web. Sist oppdatert 19. desember 2026.</p>
+
+<div class="boks">
+  <p><strong>Kort fortalt:</strong></p>
+  <ul>
+    <li>SentIQ kobler seg direkte til din egen e-postleverandør. E-posten din går ikke via noen server hos oss.</li>
+    <li>Grøtbekklia AS ser aldri e-posten, passordene, kontaktene eller innstillingene dine.</li>
+    <li>Appen har ingen reklame, ingen analyseverktøy, ingen feilrapportering til oss og ingen sporing.</li>
+    <li>AI-funksjonene bruker Apple Intelligence på Mac-en, eller Claude fra Anthropic bare hvis du selv legger inn din egen API-nøkkel. Appen spør før e-posttekst sendes til Claude.</li>
+  </ul>
+</div>
+
+<h2>1. Hvem som står bak</h2>
+<p>SentIQ er utviklet av <strong>Grøtbekklia AS</strong>. Spørsmål om personvern sendes til <a href="mailto:steinar@eriksson.no">steinar@eriksson.no</a>.</p>
+<p>Mac- og Android-appen kjører helt på din egen enhet. Grøtbekklia AS tar ikke imot eller lagrer personopplysninger om deg når du bruker dem, og er derfor ikke behandlingsansvarlig for e-posten din. Det er du selv og e-postleverandøren din (for eksempel Google, Microsoft, Apple eller Domeneshop) som har ansvaret for e-posten som ligger hos dem.</p>
+<p>SentIQ Web kjører på en server som den som har installert den, driver. Se <a href="#web">punkt 7</a>.</p>
+
+<h2>2. Hva appen lagrer på Mac-en</h2>
+<p>Alt nedenfor ligger bare på din Mac, inne i appens egen lukkede mappe (sandkasse) eller i nøkkelringen. Ingenting av dette sendes til oss.</p>
+<table>
+  <tr><th>Hva</th><th>Hvor</th></tr>
+  <tr><td>Passord og app-passord til e-postkontoene, innloggingsnøkkel fra Google og eventuell Claude API-nøkkel</td><td>macOS-nøkkelringen, låst til denne Mac-en (blir ikke med i iCloud-nøkkelring eller sikkerhetskopi til andre maskiner)</td></tr>
+  <tr><td>Kontooppsett (navn, adresse, servere), signaturer, maler, regler, kategorier, påminnelser, planlagt sending og utsatt e-post, valg for bilder per avsender eller domene, utseende og andre innstillinger</td><td>Appens innstillinger</td></tr>
+  <tr><td>Adressebok: navn og e-postadresser til folk du har skrevet med</td><td>Fil i appens mappe (<code>contacts.json</code>)</td></tr>
+  <tr><td>Spamfilteret: ord fra e-post, lagret som enveis-hasher (SHA-256), ikke som lesbar tekst</td><td>Fil i appens mappe (<code>spamfilter.json</code>)</td></tr>
+  <tr><td>Spamstatistikk: antall stoppede e-poster og hvilke avsenderdomener de kom fra, siste 30 dager</td><td>Appens innstillinger</td></tr>
+  <tr><td>Vedlegg du åpner</td><td>Midlertidig mappe på Mac-en, merket med macOS sin karantenemerking</td></tr>
+</table>
+<p><strong>Selve e-postene lagres ikke på disken.</strong> De hentes fra e-postserveren når du trenger dem og holdes i minnet mens appen er åpen. Utkast og sendt e-post lagres i mappene Utkast og Sendt hos e-postleverandøren din, slik som i andre e-postprogrammer.</p>
+
+<h2>3. Hvem appen kobler seg til</h2>
+<table>
+  <tr><th>Tjeneste</th><th>Når</th><th>Hva som sendes</th></tr>
+  <tr><td>Din e-postleverandør</td><td>Hele tiden mens appen er åpen</td><td>Innlogging og vanlige e-postkommandoer (IMAP og SMTP). Alltid kryptert med TLS 1.2 eller nyere. Appen nekter ukrypterte forbindelser.</td></tr>
+  <tr><td>Google</td><td>Bare hvis du velger «Logg inn med Google»</td><td>Innlogging skjer i nettleseren hos Google. Appen tar vare på nøkkelen Google gir tilbake, i nøkkelringen.</td></tr>
+  <tr><td>GitHub</td><td>Ved oppstart og når du velger «Se etter oppdateringer»</td><td>Appen henter en liten fil med versjonsnummeret, og laster ned ny versjon hvis du sier ja. Ingen opplysninger om deg sendes, men GitHub ser IP-adressen din som ved alle nettsider.</td></tr>
+  <tr><td>Anthropic (Claude)</td><td>Bare hvis du har lagt inn din egen API-nøkkel og bruker en AI-funksjon med Claude</td><td>Se punkt 4.</td></tr>
+  <tr><td>Avsenderens nettsted</td><td>Bare når du velger å laste ned bilder i en e-post</td><td>Mac-en henter bildene direkte. Avsenderen kan da se IP-adressen din og at e-posten ble åpnet. Derfor er bilder blokkert til du sier ja.</td></tr>
+</table>
+<p>Lenker du klikker på, åpnes i nettleseren din. Appen advarer når en lenke ser mistenkelig ut.</p>
+
+<h2 id="4-ai">4. AI-funksjonene</h2>
+<p>SentIQ kan bruke to AI-motorer. Du velger selv i AI-assistenten.</p>
+<ul>
+  <li><strong>Apple Intelligence</strong> (macOS 26 på Mac med M-brikke) kjører helt på Mac-en. Ingenting sendes ut.</li>
+  <li><strong>Claude fra Anthropic</strong> brukes bare hvis du selv har lagt inn en API-nøkkel fra Anthropic. Da gjelder avtalen mellom deg og Anthropic, og <a href="https://www.anthropic.com/legal/privacy">Anthropics personvernerklæring</a>.</li>
+</ul>
+<p>Dette sendes til Claude:</p>
+<table>
+  <tr><th>Funksjon</th><th>Hva som sendes</th></tr>
+  <tr><td>AI-assistenten (⌘K), for eksempel «flytt alle nyhetsbrev til Arkiv»</td><td>Det du skriver, og navnene på mappene dine. Ikke e-postene.</td></tr>
+  <tr><td>«Rydd innboksen»</td><td>Avsender og emne for opptil 150 e-poster. Ikke selve teksten.</td></tr>
+  <tr><td>Oppsummer, Foreslå svar, Oversett, Oppsummer samtale og AI-utkast</td><td>Avsender, emne og tekst i e-posten eller samtalen. Appen spør deg før dette sendes første gang.</td></tr>
+</table>
+<p>Uten Apple Intelligence eller API-nøkkel bruker appen enkle innebygde metoder for oppsummering og svarforslag. De kjører på Mac-en.</p>
+<p>Spamfilteret, prioriteringen, kategoriene, AI-tillit og sikkerhetsmerkene (bekreftet avsender, advarsel om forfalskning og mistenkelige lenker) kjører alltid lokalt og bruker ingen sky-AI.</p>
+
+<h2>5. Tilganger appen ber om</h2>
+<ul>
+  <li><strong>Nettverk:</strong> for å hente og sende e-post.</li>
+  <li><strong>Kontakter</strong> (valgfritt): for å foreslå adresser når du skriver. Kontaktene leses på Mac-en og sendes ikke ut.</li>
+  <li><strong>Varsler</strong> (valgfritt): for å si fra om ny e-post og påminnelser. Varslene lages på Mac-en.</li>
+  <li><strong>Filer du velger selv:</strong> for å legge ved og lagre vedlegg.</li>
+</ul>
+
+<h2>6. SentIQ for Android</h2>
+<p>Android-appen virker på samme måte: den kobler seg direkte til e-postleverandøren din, og alt lagres bare på telefonen.</p>
+<ul>
+  <li>Passordene krypteres med en nøkkel i Android Keystore, som ikke kan hentes ut av telefonen.</li>
+  <li>Sikkerhetskopi til Google er slått av for appen, så passord og innstillinger blir ikke kopiert ut.</li>
+  <li>Spamfilteret lærer og lagrer bare på telefonen.</li>
+  <li>Appen ser etter oppdateringer hos GitHub, på samme måte som Mac-appen.</li>
+  <li>Android-appen har ingen AI-funksjoner som sender noe ut.</li>
+</ul>
+
+<h2 id="web">7. SentIQ Web</h2>
+<p>SentIQ Web er en nettversjon som kjører på en server. Den som driver serveren, er behandlingsansvarlig for opplysningene som ligger der.</p>
+<ul>
+  <li>Kontoene, app-passordene og spamfilteret lagres kryptert (AES-256-GCM). Nøkkelen lages av hovedpassordet ditt og finnes bare i minnet mens du er logget inn. Uten hovedpassordet kan ikke filene leses, heller ikke av den som driver serveren.</li>
+  <li>E-postene hentes fra e-postleverandøren og lagres ikke på serveren.</li>
+  <li>Nettsiden bruker én nødvendig informasjonskapsel (<code>mp_sid</code>) for å holde deg innlogget. Den er HttpOnly, SameSite=Strict og sendes bare over HTTPS. Du logges ut etter 2 timer uten bruk. Det brukes ingen andre informasjonskapsler, ingen analyse og ingen sporing.</li>
+  <li>Etter flere feil passord bremses nye forsøk. Til det huskes IP-adressen en kort stund i minnet.</li>
+  <li>Selskapet som leverer serveren eller nettforbindelsen, kan se vanlige tekniske opplysninger som IP-adresse og tidspunkt.</li>
+</ul>
+
+<h2>8. Sikkerhet</h2>
+<ul>
+  <li>Alle forbindelser er kryptert (TLS 1.2 eller nyere).</li>
+  <li>E-post vises uten JavaScript og med blokkerte eksterne bilder, så avsendere ikke kan spore deg.</li>
+  <li>Mac-appen kjører i macOS sin sandkasse og har bare tilgangene i punkt 5.</li>
+  <li>Oppdateringer installeres bare hvis de er signert med SentIQ sitt faste sertifikat.</li>
+  <li>Du kan signere og kryptere e-post med S/MIME (Innstillinger → Kryptering).</li>
+</ul>
+
+<h2>9. Slette opplysningene dine</h2>
+<p>Siden alt ligger hos deg, sletter du det selv:</p>
+<ul>
+  <li><strong>Én konto:</strong> SentIQ → Innstillinger → Kontoer → Fjern. Passordet slettes fra nøkkelringen.</li>
+  <li><strong>Alt på Mac-en:</strong> Fjern kontoene, slett appen, og slett mappen <code>~/Library/Containers/no.steinar.sikkerpost</code>. Åpne Nøkkelringtilgang og slett oppføringer med navnet <code>no.steinar.sikkerpost</code> hvis noen er igjen.</li>
+  <li><strong>Android:</strong> Avinstaller appen. Da slettes alt den har lagret.</li>
+  <li><strong>SentIQ Web:</strong> Fjern kontoene i appen, eller be den som driver serveren slette datamappen.</li>
+</ul>
+<p>E-post, utkast og sendt e-post ligger hos e-postleverandøren din og slettes der.</p>
+
+<h2>10. Dine rettigheter</h2>
+<p>Etter personvernforordningen (GDPR) har du rett til innsyn, retting, sletting og til å klage. Siden Grøtbekklia AS ikke lagrer opplysninger om deg, har vi normalt ingenting å gi innsyn i, men spør gjerne på <a href="mailto:steinar@eriksson.no">steinar@eriksson.no</a>. Du kan klage til <a href="https://www.datatilsynet.no">Datatilsynet</a>.</p>
+
+<h2>11. Endringer</h2>
+<p>Hvis appen begynner å behandle opplysninger på en ny måte, oppdaterer vi denne siden før endringen tas i bruk, og datoen øverst endres.</p>
+</main>
+<footer><div class="innhold">SentIQ · Utviklet av Grøtbekklia AS · <a href="mailto:steinar@eriksson.no">steinar@eriksson.no</a></div></footer>
+</body>
+</html>

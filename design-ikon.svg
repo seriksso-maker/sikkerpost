@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#3AA0FF"/>
+      <stop offset="0.55" stop-color="#1268D8"/>
+      <stop offset="1" stop-color="#0A3E9A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.15" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="env" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DCE9FA"/>
+    </linearGradient>
+    <linearGradient id="flap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EEF5FF"/>
+      <stop offset="1" stop-color="#C5DAF5"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2FD3A0"/>
+      <stop offset="1" stop-color="#0E9B6E"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#021A4A" flood-opacity="0.45"/>
+    </filter>
+    <filter id="outer" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.30"/>
+    </filter>
+  </defs>
+  <!-- macOS-flate: 824 px innenfor 1024, avrundet -->
+  <g filter="url(#outer)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+    <rect x="101.5" y="101.5" width="821" height="821" rx="185" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="3"/>
+  </g>
+  <!-- Konvolutt -->
+  <g filter="url(#sh)">
+    <rect x="218" y="318" width="560" height="390" rx="46" fill="url(#env)"/>
+    <path d="M232 352 L498 552 Q512 562 526 552 L764 352" fill="none" stroke="#9DBBE6" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M240 690 L430 520 M756 690 L590 540" stroke="#C9DBF3" stroke-width="16" stroke-linecap="round"/>
+  </g>
+  <!-- Skjold med lås -->
+  <g filter="url(#sh)" transform="translate(612 492)">
+    <path d="M110 0 L215 40 L215 150 C215 238 160 292 110 318 C60 292 5 238 5 150 L5 40 Z" fill="url(#shield)" stroke="#FFFFFF" stroke-width="16" stroke-linejoin="round"/>
+    <rect x="66" y="142" width="88" height="74" rx="14" fill="#FFFFFF"/>
+    <path d="M82 142 V118 a28 28 0 0 1 56 0 V142" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+    <circle cx="110" cy="174" r="11" fill="#0E9B6E"/>
+    <rect x="105" y="176" width="10" height="22" rx="4" fill="#0E9B6E"/>
+  </g>
+</svg>

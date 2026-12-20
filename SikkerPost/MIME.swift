@@ -61,6 +61,8 @@ enum MIME {
 
         let main = parts.first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
         var params: [String: String] = [:]
+        // RFC 2231-fortsettelser (filename*0*=…; filename*1*=…), brukt av Outlook og Gmail for lange navn.
+        var pieces: [String: [(index: Int, value: String, encoded: Bool)]] = [:]
         for p in parts.dropFirst() {
             guard let eq = p.firstIndex(of: "=") else { continue }
             var key = p[..<eq].trimmingCharacters(in: .whitespaces).lowercased()
@@ -68,19 +70,80 @@ enum MIME {
             if val.hasPrefix("\""), val.hasSuffix("\""), val.count >= 2 {
                 val = String(val.dropFirst().dropLast())
             }
+            let encoded = key.hasSuffix("*")
+            if encoded { key = String(key.dropLast()) }
+            if let star = key.firstIndex(of: "*"), let n = Int(key[key.index(after: star)...]) {
+                pieces[String(key[..<star]), default: []].append((n, val, encoded))
+                continue
+            }
             // RFC 2231: filename*=utf-8''navn%20med%20mellomrom
-            if key.hasSuffix("*") {
-                key = String(key.dropLast())
-                if let q = val.range(of: "''") {
-                    val = String(val[q.upperBound...]).removingPercentEncoding ?? val
-                }
+            if encoded, let q = val.range(of: "''") {
+                val = String(val[q.upperBound...]).removingPercentEncoding ?? val
             }
             params[key] = decodeEncodedWords(val)
+        }
+        for (key, list) in pieces {
+            var bytes = Data()
+            var charset = "utf-8"
+            for (i, piece) in list.sorted(by: { $0.index < $1.index }).enumerated() {
+                var v = piece.value
+                if piece.encoded {
+                    if i == 0, let q = v.range(of: "'") {
+                        charset = String(v[..<q.lowerBound]).lowercased()
+                        if let q2 = v.range(of: "'", range: q.upperBound..<v.endIndex) { v = String(v[q2.upperBound...]) }
+                    }
+                    bytes += percentDecodedBytes(v)
+                } else {
+                    bytes += Data(v.utf8)
+                }
+            }
+            let text = decodeText(bytes, charset: charset.isEmpty ? "utf-8" : charset)
+            if params[key] == nil || !text.isEmpty { params[key] = decodeEncodedWords(text) }
         }
         return (main, params)
     }
 
+    private static func percentDecodedBytes(_ s: String) -> Data {
+        let bytes = Array(s.utf8)
+        var out = Data()
+        var i = 0
+        while i < bytes.count {
+            if bytes[i] == UInt8(ascii: "%"), i + 2 < bytes.count,
+               let b = UInt8(String(decoding: bytes[(i + 1)...(i + 2)], as: UTF8.self), radix: 16) {
+                out.append(b); i += 3
+            } else {
+                out.append(bytes[i]); i += 1
+            }
+        }
+        return out
+    }
+
     // MARK: - Hel melding
+
+    /// Kort forhåndsvisning av teksten, laget av starten på e-posten (hodet + de første bytene).
+    static func preview(contentType: String, transferEncoding: String, start: Data, maxLength: Int = 500) -> String {
+        var raw = Data("Content-Type: \(contentType.isEmpty ? "text/plain" : contentType)\r\n".utf8)
+        if !transferEncoding.isEmpty { raw += Data("Content-Transfer-Encoding: \(transferEncoding)\r\n".utf8) }
+        raw += Data("\r\n".utf8) + start
+        let body = parseMessage(raw)
+        var text: String
+        if let plain = body.plainText {
+            text = plain
+        } else if var html = body.html {
+            if let r = html.range(of: "<body", options: .caseInsensitive) { html = String(html[r.lowerBound...]) }
+            if let r = html.range(of: "<style", options: .caseInsensitive) { html = String(html[..<r.lowerBound]) }
+            text = HTMLText.strip(html)
+            if let lt = text.lastIndex(of: "<") { text = String(text[..<lt]) }   // avkuttet tagg
+        } else {
+            return ""
+        }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix(">") }
+        let joined = lines.joined(separator: " ")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        return String(joined.prefix(maxLength))
+    }
 
     static func parseMessage(_ data: Data) -> MessageBody {
         let (headerText, bodyText) = split(latin1(data))
@@ -95,6 +158,9 @@ enum MIME {
             messageID: header("message-id", in: headers) ?? "",
             plainText: nil, html: nil, attachments: [])
 
+        result.replyTo = decodeEncodedWords(header("reply-to", in: headers) ?? "")
+        // Den øverste Authentication-Results er lagt til av vår egen e-postserver.
+        result.authResults = header("authentication-results", in: headers) ?? ""
         walk(headers: headers, body: bodyText, into: &result, depth: 0)
         return result
     }
@@ -105,6 +171,46 @@ enum MIME {
         let encoding = (header("content-transfer-encoding", in: headers) ?? "7bit").lowercased()
         let (disposition, dispParams) = parseParams(header("content-disposition", in: headers) ?? "")
         let filename = dispParams["filename"] ?? params["name"]
+
+        // S/MIME-signert: første del er innholdet, andre del er signaturen.
+        if type == "multipart/signed", let boundary = params["boundary"], !boundary.isEmpty,
+           (params["protocol"] ?? "").lowercased().contains("pkcs7-signature") {
+            let parts = splitMultipart(body, boundary: boundary)
+            if parts.count >= 2 {
+                let (sh, sb) = split(parts[1])
+                let sigHeaders = parseHeaders(sh)
+                let sigEnc = (header("content-transfer-encoding", in: sigHeaders) ?? "base64").lowercased()
+                let sig = decodeTransfer(sb.data(using: .isoLatin1) ?? Data(), encoding: sigEnc)
+                let content = parts[0].data(using: .isoLatin1) ?? Data(parts[0].utf8)
+                var info = SMIME.verifyDetached(content: content, signature: sig)
+                if let old = result.security, old.encrypted { info.encrypted = true }
+                result.security = info
+                let (h, b) = split(parts[0])
+                walk(headers: parseHeaders(h), body: b, into: &result, depth: depth + 1)
+                return
+            }
+        }
+        // S/MIME-kryptert (eller signert i én blokk).
+        if type == "application/pkcs7-mime" || type == "application/x-pkcs7-mime" {
+            let smimeType = (params["smime-type"] ?? "").lowercased()
+            if smimeType != "certs-only" {
+                let decoded = decodeTransfer(body.data(using: .isoLatin1) ?? Data(body.utf8), encoding: encoding)
+                let (content, info) = SMIME.open(decoded)
+                var merged = info
+                if let old = result.security {
+                    merged.encrypted = merged.encrypted || old.encrypted
+                    if old.signed && !merged.signed { merged.signed = true; merged.signatureOK = old.signatureOK; merged.trusted = old.trusted; merged.signer = old.signer }
+                }
+                result.security = merged
+                if let content {
+                    let (h, b) = split(latin1(content))
+                    walk(headers: parseHeaders(h), body: b, into: &result, depth: depth + 1)
+                } else {
+                    result.plainText = result.plainText ?? "Denne e-posten er kryptert, og SentIQ kunne ikke åpne den."
+                }
+                return
+            }
+        }
 
         if type.hasPrefix("multipart/"), let boundary = params["boundary"], !boundary.isEmpty {
             for part in splitMultipart(body, boundary: boundary) {
@@ -117,13 +223,20 @@ enum MIME {
         let decoded = decodeTransfer(body.data(using: .isoLatin1) ?? Data(body.utf8), encoding: encoding)
         let isAttachment = disposition == "attachment" || (filename != nil && !type.hasPrefix("text/"))
 
+        if type == "text/calendar" || type == "application/ics"
+            || (filename?.lowercased().hasSuffix(".ics") ?? false) {
+            if result.calendar == nil { result.calendar = decodeText(decoded, charset: params["charset"] ?? "utf-8") }
+            // En invitasjon uten filnavn er ikke et vedlegg; med filnavn vises den også som vedlegg.
+            guard filename != nil else { return }
+        }
         if !isAttachment && type == "text/plain" && result.plainText == nil {
             result.plainText = decodeText(decoded, charset: params["charset"])
         } else if !isAttachment && type == "text/html" && result.html == nil {
             result.html = decodeText(decoded, charset: params["charset"])
         } else if filename != nil || isAttachment || type == "message/rfc822" {
-            result.attachments.append(Attachment(filename: filename ?? "vedlegg",
-                                                 mimeType: type, size: decoded.count))
+            let fallback = type == "message/rfc822" ? "e-post.eml" : "vedlegg"
+            result.attachments.append(Attachment(filename: filename ?? fallback,
+                                                 mimeType: type, data: decoded))
         }
     }
 
@@ -154,7 +267,9 @@ enum MIME {
         switch encoding {
         case "base64":
             let cleaned = String(decoding: data, as: UTF8.self).filter { !$0.isWhitespace }
-            return Data(base64Encoded: cleaned, options: .ignoreUnknownCharacters) ?? data
+            if let d = Data(base64Encoded: cleaned, options: .ignoreUnknownCharacters) { return d }
+            // Avkuttet (f.eks. bare starten av e-posten til forhåndsvisning): dekod det som er helt.
+            return Data(base64Encoded: String(cleaned.prefix(cleaned.count / 4 * 4)), options: .ignoreUnknownCharacters) ?? data
         case "quoted-printable":
             return decodeQuotedPrintable(data, underscoreIsSpace: false)
         default:
@@ -196,6 +311,10 @@ enum MIME {
             return s
         }
         if let s = String(data: data, encoding: .utf8) { return s }
+        // Avkuttet midt i et tegn? Prøv uten de siste bytene.
+        for n in 1...3 where data.count > n {
+            if let s = String(data: data.dropLast(n), encoding: .utf8) { return s }
+        }
         return latin1(data)
     }
 
@@ -206,11 +325,13 @@ enum MIME {
     }
 
     /// Dekoder "=?UTF-8?B?...?=" og "=?iso-8859-1?Q?...?=" i hoder (RFC 2047).
+    private static let encodedWordRegex = try? NSRegularExpression(pattern: #"=\?([^?]+)\?([bBqQ])\?([^?]*)\?="#)
+
     static func decodeEncodedWords(_ input: String) -> String {
         guard input.contains("=?") else { return input }
         // Mellomrom mellom to kodede ord skal fjernes.
         let joined = input.replacingOccurrences(of: #"\?=\s+=\?"#, with: "?==?", options: .regularExpression)
-        guard let regex = try? NSRegularExpression(pattern: #"=\?([^?]+)\?([bBqQ])\?([^?]*)\?="#) else { return input }
+        guard let regex = encodedWordRegex else { return input }
 
         var output = ""
         var last = joined.startIndex
@@ -237,14 +358,22 @@ enum MIME {
     static func parseDate(_ s: String) -> Date? {
         var str = s.trimmingCharacters(in: .whitespaces)
         if let paren = str.firstIndex(of: "(") { str = String(str[..<paren]).trimmingCharacters(in: .whitespaces) }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        for format in ["EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z",
-                       "EEE, d MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm:ss zzz"] {
-            f.dateFormat = format
+        for f in dateFormatters {
             if let d = f.date(from: str) { return d }
         }
         return nil
+    }
+
+    /// Lages én gang (å lage en DateFormatter er tregt, og det skjedde for hver e-post i lista).
+    /// Hver har sitt eget format og endres aldri, så de kan brukes fra flere tråder samtidig.
+    private static let dateFormatters: [DateFormatter] = [
+        "EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z",
+        "EEE, d MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm:ss zzz",
+    ].map { format in
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        return f
     }
 
     // MARK: - Hjelpere

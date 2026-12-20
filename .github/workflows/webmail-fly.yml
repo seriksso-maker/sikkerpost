@@ -1,0 +1,45 @@
+name: Webmail til Fly.io
+
+on:
+  push:
+    paths: ['webmail/**', '.github/workflows/webmail-fly.yml']
+  workflow_dispatch:
+
+concurrency: webmail-fly
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      SETUP_TOKEN: ${{ secrets.WEBMAIL_SETUP_TOKEN }}
+      APP: mailpulse-eriksson
+      DOMAIN: post.eriksson.no
+    defaults:
+      run:
+        working-directory: webmail
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sjekk syntaks
+        run: node --check server.js && node --check public/app.js && for f in lib/*.js; do node --check "$f"; done
+      - name: Hopp over hvis Fly-nøkkel mangler
+        id: gate
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then echo "FLY_API_TOKEN er ikke lagt inn ennå – hopper over publisering."; echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.gate.outputs.go == 'yes'
+      - name: Lag app og lagring første gang
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          flyctl status -a "$APP" >/dev/null 2>&1 || flyctl apps create "$APP" --org personal
+          flyctl volumes list -a "$APP" | grep -q mailpulse_data || flyctl volumes create mailpulse_data -a "$APP" --region arn --size 1 --yes
+          if [ -n "$SETUP_TOKEN" ]; then flyctl secrets set SETUP_TOKEN="$SETUP_TOKEN" -a "$APP" --stage; fi
+      - name: Publiser
+        if: steps.gate.outputs.go == 'yes'
+        run: flyctl deploy -a "$APP" --remote-only --ha=false
+      - name: HTTPS-sertifikat for egen adresse
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          flyctl certs show "$DOMAIN" -a "$APP" >/dev/null 2>&1 || flyctl certs add "$DOMAIN" -a "$APP"
+          flyctl certs show "$DOMAIN" -a "$APP" || true
+          flyctl ips list -a "$APP" || true
